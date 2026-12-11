@@ -39,6 +39,62 @@ certbot_paths_for_domain() {
   esac
 }
 
+# certbot_sync_webroot DOCROOT [DOMAIN...] -- keep /etc/letsencrypt/renewal/*.conf
+# pointing at the docroot that Apache actually serves.
+#
+# Why this exists: HTTP-01 renewal breaks silently (certbot keeps running twice a
+# day and failing) as soon as the webroot in the renewal config stops matching the
+# vhost DocumentRoot -- e.g. after a site is re-provisioned into a per-site user
+# (/home/litesoup/webapps/x -> /home/x/webapps/x) while reusing the same domain and
+# an already-valid certificate. Update both the `webroot_path` line and the
+# `[[webroot_map]]` per-domain entries; leave everything else untouched.
+certbot_sync_webroot() {
+  local docroot="${1:?docroot required}"; shift || true
+  local domains=("$@")
+  local conf
+  shopt -s nullglob
+  for conf in /etc/letsencrypt/renewal/*.conf; do
+    [ -f "${conf}" ] || continue
+    # Only touch configs that mention one of the domains (all configs if none given).
+    if [ "${#domains[@]}" -gt 0 ]; then
+      local d hit=0
+      for d in "${domains[@]}"; do
+        grep -qE "(^|[ =,])${d//./\\.}(,|$)" "${conf}" && hit=1
+      done
+      [ "${hit}" = "1" ] || continue
+    fi
+    if [ "${DRY_RUN:-0}" = "1" ]; then
+      log_info "[DRYRUN] would point ${conf} webroot to ${docroot}"
+      continue
+    fi
+    if ! python3 - "${conf}" "${docroot}" "${domains[@]}" <<'PY'
+import re, sys
+conf, docroot, domains = sys.argv[1], sys.argv[2], sys.argv[3:]
+lines = open(conf).read().splitlines(True)
+out, changed = [], False
+for line in lines:
+    m = re.match(r'^(webroot_path\s*=\s*)(.+)$', line)
+    if m:
+        new = f"{m.group(1)}{docroot},{chr(10)}"
+        changed |= new != line
+        out.append(new); continue
+    m = re.match(r'^([A-Za-z0-9._*-]+)(\s*=\s*)(/home/\S+)$', line.rstrip('\n'))
+    if m and (not domains or m.group(1) in domains):
+        new = f"{m.group(1)}{m.group(2)}{docroot}\n"
+        changed |= new != line
+        out.append(new); continue
+    out.append(line)
+if changed:
+    open(conf, 'w').writelines(out)
+PY
+    then
+      log_error "certbot: failed to sync webroot in ${conf}"
+      return 1
+    fi
+  done
+  return 0
+}
+
 # certbot_obtain DOMAIN EMAIL DOCROOT -- request a real LE cert via HTTP-01 webroot.
 # Idempotent: certbot itself is happy to be re-run on an existing cert.
 certbot_obtain() {
@@ -61,6 +117,12 @@ certbot_obtain() {
     --non-interactive \
     --keep-until-expiring \
     || { log_error "certbot: failed to obtain cert for ${domain}"; return 1; }
+
+  # Re-provisioned sites keep their existing (still valid) certificate, so certbot
+  # skips issuing and the renewal config keeps pointing at the OLD docroot -- every
+  # later renewal then fails silently. Pin it to the docroot we just created.
+  certbot_sync_webroot "${docroot}" "${domain}" \
+    || log_warn "certbot: could not sync renewal webroot for ${domain}"
 }
 
 # certbot_self_signed DOMAIN -- generate a 4096-bit RSA self-signed cert valid 10y.

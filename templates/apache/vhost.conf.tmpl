@@ -6,6 +6,10 @@
 
 <VirtualHost *:80>
     ServerName __DOMAIN__
+    # www must resolve to this vhost: without it, http://www.<domain>/.well-known/
+    # acme-challenge/... falls through to the default vhost (404) and LE HTTP-01
+    # validation for the www SAN fails, so the whole renewal fails.
+    ServerAlias www.__DOMAIN__
     DocumentRoot __DOCROOT__
 
     # Always allow LE HTTP-01 challenge under .well-known/acme-challenge,
