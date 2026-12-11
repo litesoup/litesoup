@@ -107,6 +107,7 @@ write_vhost() {
     https_block=$(cat <<HTTPS
 <VirtualHost *:443>
     ServerName ${DOMAIN}
+    ServerAlias www.${DOMAIN}
     DocumentRoot ${VHOST_DOCROOT}
 
     Protocols h2 http/1.1
