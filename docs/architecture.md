@@ -82,7 +82,7 @@ The mental model: every script is a convergence step toward a desired state, nev
 | # | Stage | Why this order |
 |---|-------|----------------|
 | 1 | Apache (mpm_event + http2) | Everything else proxies to it, and stage 10 needs `/var/log/apache2/*error.log` to exist before fail2ban watches it. |
-| 2 | PHP-FPM (per requested version) | Each version installed via Ondrej PPA; vendor default pool disabled so every site must use a per-user pool. |
+| 2 | PHP-FPM (per requested version) | Each version installed from packages.sury.org; vendor default pool disabled so every site must use a per-user pool. |
 | 3 | Default site owner + per-user pool | Creates user `litesoup` with home, runtime dirs, and a pool at `PHP_VERSION_DEFAULT`. |
 | 4 | MariaDB | Random root password persisted to `/root/.litesoup-mariadb-root` (`0600`). |
 | 5 | wp-cli | Installed to `/usr/local/bin/wp` with sha512 verification. |
@@ -106,10 +106,12 @@ The "services first, lock down second" ordering is deliberate: every hardening s
 
 **SSH gotcha (v0.7.1):** the default SSH hardening no longer disables password auth or root login (v0.7.0 did, and locked an operator out of `sg10.codetot.org`). To opt back into the strict v0.7.0 posture, run `harden-ssh.sh --no-password-auth --no-root-login` explicitly. Always have an SSH key on the box before running install-stack — even with the gentler default, you don't want to find out the hard way that your bootstrap method was the only thing keeping you in.
 
-## The CloudPanel mirror story
+## Where PHP comes from
 
-Ubuntu's PHP packages stop at whatever was current when the LTS was cut. To install PHP 8.0–8.5 side by side, litesoup uses the [Ondrej Surý PPA](https://launchpad.net/~ondrej/+archive/ubuntu/php). The problem: `ppa.launchpadcontent.net` is unreachable from roughly 10% of networks — many CI runners, several Southeast Asian VPS providers, and at least one DigitalOcean region. We hit this on `sg10.codetot.org` (DO Singapore), where every `apt-get update` against launchpad hangs for 60–120s before timing out. There is no good upstream fix.
+Ubuntu ships one PHP version per release. To install PHP 8.0–8.5 side by side, litesoup uses [packages.sury.org](https://packages.sury.org/php/), Ondřej Surý's own repository. Up to v0.11.0 it used his Launchpad PPA; that PPA is now labelled deprecated and has had no builds since 2026-11-20.
 
-So `install/lib/apt.sh` does this: it tries `add-apt-repository ppa:ondrej/php` first, then probes whether the registered URL is actually reachable (an `apt-get update` succeeding doesn't prove the repo is fetchable — apt happily caches stale state). If launchpad is unreachable, it falls back to [packages.cloudpanel.io](https://packages.cloudpanel.io), which mirrors the same Sury packages over a CloudFront-backed CDN. Same packages, byte-equivalent (signed by Sury's GPG key), but reachable from networks that launchpad isn't. The PECL extensions (`imagick`, `redis`) aren't in the CloudPanel mirror — when they're skipped, WP Redis Object Cache falls back to the bundled Predis client (slower but functional), and image processing falls back to GD (already in core).
+`ensure_php_repo` in `install/lib/apt.sh` checks the signing key against a pinned fingerprint, writes `/etc/apt/sources.list.d/litesoup-php.sources`, and then checks that the repository really offers the requested `phpX.Y-fpm`. A reachable repository can still be empty, and Ubuntu has a PHP package of its own that would hide the problem.
 
-You can force the mirror up front by setting `LITESOUP_PPA_FORCE_MIRROR=cloudpanel` in the environment, which skips the launchpad probe entirely and saves 60–120s on hosts you already know are blocked.
+If that check fails, it falls back to the CloudPanel mirror, which repackages the same builds behind CloudFront. The mirror puts `redis`, `imagick` and `memcached` inside `phpX.Y-fpm` and loads them from `php.ini`, so the installer does not add those packages there. Set `LITESOUP_PPA_FORCE_MIRROR=cloudpanel` to choose the mirror directly.
+
+A server that already has the PPA or the mirror keeps it until someone runs `install/migrate-php-repo.sh`.

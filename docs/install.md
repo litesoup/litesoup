@@ -25,7 +25,7 @@ The wrapper script shallow-clones the repo and runs `install/install-stack.sh`, 
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/litesoup/litesoup/main/install.sh | sudo bash -s -- --php-versions=8.3,8.4 --redis-maxmemory=1gb
-LITESOUP_PPA_FORCE_MIRROR=cloudpanel curl -fsSL ... | sudo bash
+curl -fsSL ... | sudo LITESOUP_PPA_FORCE_MIRROR=cloudpanel bash
 ```
 
 **Or from a local clone** (inspect the code first):
@@ -80,21 +80,30 @@ curl -fsSL https://raw.githubusercontent.com/litesoup/litesoup/main/install.sh |
 sudo bash install/install-stack.sh --php-versions=8.3,8.4 --redis-maxmemory=1gb
 ```
 
-## Networks where launchpad is blocked
+## Networks that cannot reach packages.sury.org
 
-Some networks can't reach `ppa.launchpadcontent.net` — most notably DigitalOcean Singapore VPSes and some GitHub Actions runners. The installer detects this and falls back to a CloudPanel CDN mirror, but the launchpad probe still costs you 1 to 2 minutes.
-
-If you already know your host can't reach launchpad, skip the probe:
+PHP comes from [packages.sury.org](https://packages.sury.org/php/). If that host is unreachable, the installer falls back to the CloudPanel mirror by itself. To use the mirror from the start:
 
 ```bash
 # With quick install:
-LITESOUP_PPA_FORCE_MIRROR=cloudpanel curl -fsSL https://raw.githubusercontent.com/litesoup/litesoup/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/litesoup/litesoup/main/install.sh | sudo LITESOUP_PPA_FORCE_MIRROR=cloudpanel bash
 
 # From a local clone:
-LITESOUP_PPA_FORCE_MIRROR=cloudpanel sudo bash install/install-stack.sh
+sudo LITESOUP_PPA_FORCE_MIRROR=cloudpanel bash install/install-stack.sh
 ```
 
-This goes straight to the CloudPanel mirror. Same packages (byte-equivalent, signed by a pinned GPG fingerprint), no waiting around.
+The mirror has the same PHP versions, with `redis`, `imagick` and `memcached` built into `phpX.Y-fpm`.
+
+## Moving an existing server to packages.sury.org
+
+Servers installed with v0.11.0 or older get PHP from `ppa:ondrej/php`, which has had no updates since 2026-11-20, or from the CloudPanel mirror. Re-running the installer keeps that repository. To switch:
+
+```bash
+sudo bash install/migrate-php-repo.sh --dry-run
+sudo bash install/migrate-php-repo.sh
+```
+
+PHP versions, settings and extensions stay the same. PHP-FPM restarts while its packages are replaced, so sites can fail for a few seconds: pick a quiet hour. If packages.sury.org cannot replace every PHP package, the script puts the old repository back and installs nothing. That includes extensions such as ionCube that you enabled in a CloudPanel `php.ini`. The old source file stays in `/etc/apt/sources.list.d/` as `*.disabled`.
 
 ## Stage table
 

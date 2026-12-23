@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# install/lib/php.sh -- PHP 8.2 FPM via Ondrej PPA (single version for plan I.A;
+# install/lib/php.sh -- PHP-FPM from packages.sury.org (single version for plan I.A;
 # multi-version + per-site --php=X.Y comes in plan I.B). Provides a per-user
 # pool helper so each site owner runs PHP under their own UID with open_basedir.
 # Requires: install/lib/users.sh (ensure_user) sourced first.
@@ -9,7 +9,7 @@ LITESOUP_PHP_SH=1
 
 PHP_VERSION_DEFAULT="8.2"
 
-# All PHP versions this installer knows how to provision via Ondrej PPA.
+# All PHP versions this installer knows how to provision.
 # Plan I.B scope; expand here when a new release lands.
 SUPPORTED_PHP_VERSIONS=(8.0 8.1 8.2 8.3 8.4 8.5)
 
@@ -91,15 +91,10 @@ EOF
 #
 # CORE = required for the stack to function. install-stack.sh aborts if any
 #        of these are missing from the configured apt sources.
-# OPTIONAL = best-effort. Skipped with a log_warn when not resolvable. The
-#        two PECL extensions live here because the CloudPanel mirror
-#        fallback (see install/lib/apt.sh _ensure_repo_cloudpanel_php and
-#        issue #14) repackages only Sury's core PHP set; PECL builds like
-#        imagick + native redis client are NOT in that mirror. On networks
-#        where ppa.launchpadcontent.net IS reachable, both install fine
-#        from the real PPA. When skipped, WP Redis Object Cache falls back
-#        to the bundled Predis pure-PHP client (slower but functional);
-#        WP image processing falls back to GD (already in CORE).
+# OPTIONAL = best-effort. Skipped with a log_warn when not resolvable: WP Redis
+#        Object Cache then uses its bundled Predis client, and image processing
+#        uses GD (already in CORE). CloudPanel builds have both inside
+#        php8.x-fpm, loaded from php.ini; there they are left alone.
 PHP_EXTENSIONS_CORE=(
   fpm cli common opcache mysql mbstring xml curl gd zip intl bcmath soap
 )
@@ -114,8 +109,43 @@ _php_repo_root() {
   ( cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd )
 }
 
-# ensure_php_fpm VERSION -- install PHP <VERSION> + extensions + FPM via Ondrej PPA
-# (with cloudpanel.io mirror fallback, see install/lib/apt.sh), then disable any
+# php_extension_dir VERSION -- where that PHP keeps its .so files; "" if absent.
+php_extension_dir() {
+  "/usr/bin/php${1}" -n -r 'echo PHP_EXTENSION_DIR;' 2>/dev/null || true
+}
+
+: "${PHP_ETC_DIR:=/etc/php}"
+
+# php_ini_packaged_extensions VERSION -- names of the extensions that php.ini
+# loads and that have to come from a package, one per line. A .so file that no
+# package owns was built by hand: it stays where it is and is not listed.
+php_ini_packaged_extensions() {
+  local v="$1" dir name owner
+  dir="$(php_extension_dir "${v}")"
+  sed -nE 's/^[[:space:]]*(zend_)?extension[[:space:]]*=[[:space:]]*"?([^";[:space:]]+).*/\2/p' \
+      "${PHP_ETC_DIR}/${v}"/{fpm,cli}/php.ini 2>/dev/null | sed 's/\.so$//' | sort -u \
+    | while read -r name; do
+        case "${name}" in */*) continue ;; esac
+        if [ -e "${dir}/${name}.so" ]; then
+          owner="$(dpkg-query -S "${dir}/${name}.so" 2>/dev/null || true)"
+          [ -n "${owner}" ] || continue
+        fi
+        echo "${name}"
+      done
+}
+
+# php_ini_disable_extension VERSION NAME -- comment out NAME in php.ini, for when
+# a package loads it from conf.d. Loading it twice makes PHP warn on every start.
+php_ini_disable_extension() {
+  local v="$1" name="$2" f
+  for f in "${PHP_ETC_DIR}/${v}"/{fpm,cli}/php.ini; do
+    [ -f "${f}" ] || continue
+    sed -i -E "s/^([[:space:]]*extension[[:space:]]*=[[:space:]]*\"?${name}(\.so)?\"?[[:space:]]*(;.*)?)\$/;\1/" "${f}"
+  done
+}
+
+# ensure_php_fpm VERSION -- install PHP <VERSION> + extensions + FPM from
+# packages.sury.org (or the CloudPanel mirror, see install/lib/apt.sh), then disable any
 # vendor-shipped default pool so every site must run via a per-user pool.
 # Idempotent.
 ensure_php_fpm() {
@@ -123,19 +153,25 @@ ensure_php_fpm() {
   validate_php_version "${v}" \
     || { log_error "php: unsupported version ${v} (allowed: ${SUPPORTED_PHP_VERSIONS[*]})"; return 1; }
 
-  ensure_ppa "ppa:ondrej/php" "/etc/apt/sources.list.d/ondrej-ubuntu-php-noble.sources" \
-    || { log_error "php: cannot install ${v} without ondrej PPA"; return 1; }
+  ensure_php_repo "${v}" \
+    || { log_error "php: no usable repository for PHP ${v}"; return 1; }
 
   local core_pkgs=() opt_pkgs=() ext
   for ext in "${PHP_EXTENSIONS_CORE[@]}"; do
+    # PHP 8.5 builds opcache in; there is no php8.5-opcache package.
+    [ "${v}:${ext}" = "8.5:opcache" ] && continue
     core_pkgs+=("php${v}-${ext}")
   done
   ensure_pkgs "${core_pkgs[@]}"
 
+  local ext_dir
+  ext_dir="$(php_extension_dir "${v}")"
   for ext in "${PHP_EXTENSIONS_OPTIONAL[@]}"; do
+    # Bundled in php-fpm (CloudPanel): the package would overwrite its file.
+    if [ -e "${ext_dir}/${ext}.so" ]; then continue; fi
     opt_pkgs+=("php${v}-${ext}")
   done
-  ensure_pkgs_optional "${opt_pkgs[@]}"
+  if [ "${#opt_pkgs[@]}" -gt 0 ]; then ensure_pkgs_optional "${opt_pkgs[@]}"; fi
 
   # Default `php` CLI -> PHP_VERSION_DEFAULT (only set when installing it).
   if [ "${v}" = "${PHP_VERSION_DEFAULT}" ] && command -v update-alternatives >/dev/null 2>&1; then
@@ -146,8 +182,16 @@ ensure_php_fpm() {
   # pool that isn't ours so every site runs via a per-user pool.
   run_or_dryrun systemctl enable --now "php${v}-fpm"
 
+  disable_vendor_php_pools "${v}"
+}
+
+# disable_vendor_php_pools VERSION -- rename every pool config that is not ours,
+# then reload FPM (or stop it when no pool is left).
+disable_vendor_php_pools() {
+  local v="${1:?disable_vendor_php_pools: version required}"
+
   # Different upstreams ship different default pool filenames:
-  #   - Ubuntu php-fpm packages: /etc/php/X.Y/fpm/pool.d/www.conf
+  #   - Ubuntu and sury.org php-fpm packages: /etc/php/X.Y/fpm/pool.d/www.conf
   #     ([www] pool, runs as www-data on a unix socket)
   #   - CloudPanel mirror (repackaged Sury): default.conf
   #     ([default] pool, runs as www-data on TCP 127.0.0.1:17000 with

@@ -6,7 +6,30 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Changed
+
+- **PHP now comes from packages.sury.org instead of `ppa:ondrej/php`.** The PPA
+  is labelled deprecated and has had no builds since 2026-11-20, so servers on it
+  no longer get PHP security fixes. The CloudPanel mirror stays as the fallback,
+  and `LITESOUP_PPA_FORCE_MIRROR=cloudpanel` still selects it. The installer now
+  checks that the repository really offers the requested version, rejects a
+  signing key file with any extra key, and stops when it cannot tell the Ubuntu
+  codename. (`install/lib/apt.sh`, `install/lib/php.sh`)
+
+### Added
+
+- **`install/migrate-php-repo.sh` moves an existing server to packages.sury.org.**
+  **Existing servers:** re-running the installer keeps the old repository, so run
+  this script on each one. It has `--dry-run`, keeps PHP versions, settings
+  and extensions, and restarts PHP-FPM.
+
 ### Fixed
+
+- **`redis` and `imagick` were skipped as "not available" even when the
+  repository had them.** `apt-cache policy | grep -q` failed under `pipefail`.
+  (`ensure_pkgs_optional` in `install/lib/apt.sh`)
+- **PHP 8.5 could not be installed:** opcache is built in, so there is no
+  `php8.5-opcache` package. (`install/lib/php.sh`)
 
 - **The `wp-login`, `apache-auth` and `apache-badbots` jails never banned anyone
   on Ubuntu 24.04.** The distro's `defaults-debian.conf` sets

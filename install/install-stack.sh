@@ -51,7 +51,7 @@ Options:
   --help                      Show this help
 
 Installs: Apache (mpm_event + http2), one PHP-FPM pool per requested version
-          (Ondrej PPA, per-user pools), MariaDB, wp-cli, certbot for HTTPS,
+          (packages.sury.org, per-user pools), MariaDB, wp-cli, certbot for HTTPS,
           Redis (localhost + requirepass + RAM-tiered maxmemory), and
           Memcached (localhost, UDP off). Sites get HTTPS via
           `site-create.sh --tls=letsencrypt --email=ADDR` and pick up
