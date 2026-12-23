@@ -98,7 +98,7 @@ Bats tests should source `install/lib/common.sh` in a subshell and assert
 on observable behavior — see `test/bats/unit_common.bats` for the style.
 Integration tests run inside a systemd-enabled container and exercise the
 real apt + systemctl path. Acceptance tests run on a real Ubuntu VPS and
-catch things Docker can't (PPA reachability, real systemd-resolved, real
+catch things Docker can't (package repository reachability, real systemd-resolved, real
 TLS cert issuance) — required for any change that touches `install-stack.sh`.
 
 ## 5. Multi-agent dispatch pattern

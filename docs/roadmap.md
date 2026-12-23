@@ -41,7 +41,7 @@ What works right now, on a fresh Ubuntu 24.04 host:
 
 These are queued — already designed or partly prototyped, not yet shipped. Order is rough; we'll let real-world friction decide what lands first.
 
-- **Self-host an aptly mirror of `ppa:ondrej/php`.** Today, when launchpad is unreachable (DO Singapore, GitHub Actions runners), we fall back to the CloudPanel CE mirror. That works but introduces a third-party dependency we'd rather own. A self-hosted aptly mirror removes the runtime dependency on either upstream.
+- **Self-host an aptly mirror of packages.sury.org.** Today, when it is unreachable, we fall back to the CloudPanel CE mirror. That works but introduces a third-party dependency we'd rather own. A self-hosted aptly mirror removes the runtime dependency on either upstream.
 - **Per-service hardening for MariaDB and Redis.** v0.7.0 added per-service hardening for sshd, Apache, and PHP. MariaDB and Redis are the remaining two services that deserve the same treatment (managed override files, validate-then-reload, idempotent re-runs).
 - **OCSP stapling for TLS.** Better certificate revocation checking — clients don't have to phone home to the CA on every connection. The TLS work in v0.3.0 left this on the table deliberately to keep the first TLS release small.
 - **Distro support beyond Ubuntu 24.04.** Debian 12 and Ubuntu 22.04 are the two obvious targets. Distro detection is straightforward; the work is mostly testing each install/harden script against the older systemd / openssl / php-fpm packaging differences.

@@ -40,10 +40,10 @@ setup() {
 }
 
 @test "ensure_php_fpm dry-run installs version-specific packages" {
-  ensure_ppa() { :; }
+  ensure_php_repo() { :; }
   ensure_pkgs() { local p; for p in "$@"; do echo "PKGS: $p"; done; }
   run_or_dryrun() { echo "RUN: $*"; }
-  export -f ensure_ppa ensure_pkgs run_or_dryrun
+  export -f ensure_php_repo ensure_pkgs run_or_dryrun
   DRY_RUN=1 run -0 ensure_php_fpm "8.3"
   assert_output --partial "PKGS: php8.3-fpm"
   assert_output --partial "PKGS: php8.3-cli"
@@ -51,11 +51,22 @@ setup() {
   refute_output --partial "php8.2-fpm"
 }
 
+@test "ensure_php_fpm skips the opcache package for 8.5, which builds it in" {
+  ensure_php_repo() { :; }
+  ensure_pkgs() { local p; for p in "$@"; do echo "PKGS: $p"; done; }
+  ensure_pkgs_optional() { :; }
+  DRY_RUN=1 run -0 ensure_php_fpm "8.5"
+  assert_output --partial "PKGS: php8.5-fpm"
+  refute_output --partial "opcache"
+  DRY_RUN=1 run -0 ensure_php_fpm "8.4"
+  assert_output --partial "PKGS: php8.4-opcache"
+}
+
 @test "ensure_php_82_fpm shim still works (deprecated)" {
-  ensure_ppa() { :; }
+  ensure_php_repo() { :; }
   ensure_pkgs() { local p; for p in "$@"; do echo "PKGS: $p"; done; }
   run_or_dryrun() { echo "RUN: $*"; }
-  export -f ensure_ppa ensure_pkgs run_or_dryrun
+  export -f ensure_php_repo ensure_pkgs run_or_dryrun
   DRY_RUN=1 run -0 ensure_php_82_fpm
   assert_output --partial "PKGS: php8.2-fpm"
 }

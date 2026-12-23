@@ -54,7 +54,7 @@ sudo bash install/install-stack.sh
 | | |
 |---|---|
 | **Web** | Apache 2.4 + mpm_event + http2 |
-| **PHP** | 8.0–8.5 side-by-side via Ondrej PPA (CloudPanel mirror fallback for blocked networks) |
+| **PHP** | 8.0–8.5 side-by-side from packages.sury.org (CloudPanel mirror as fallback) |
 | **DB** | MariaDB 10.x with non-interactive secure baseline |
 | **Cache** | Redis (loopback, requirepass, RAM-tier maxmemory) + Memcached (loopback, UDP off) |
 | **TLS** | Let's Encrypt automation via certbot timer |

@@ -40,19 +40,19 @@ cd litesoup
 sudo bash install/install-stack.sh
 ```
 
-## Networks where launchpad is blocked
+## Networks that cannot reach packages.sury.org
 
-If `ppa.launchpadcontent.net` is unreachable from your host (some DigitalOcean regions, GitHub Actions runners), add the env var:
+PHP comes from [packages.sury.org](https://packages.sury.org/php/). If that host is unreachable, the installer falls back to the CloudPanel mirror by itself. To use the mirror from the start:
 
 ```bash
 # With quick install:
-LITESOUP_PPA_FORCE_MIRROR=cloudpanel curl -fsSL https://raw.githubusercontent.com/litesoup/litesoup/main/install.sh | sudo bash
+curl -fsSL https://raw.githubusercontent.com/litesoup/litesoup/main/install.sh | sudo LITESOUP_PPA_FORCE_MIRROR=cloudpanel bash
 
 # From a local clone:
-LITESOUP_PPA_FORCE_MIRROR=cloudpanel sudo bash install/install-stack.sh
+sudo LITESOUP_PPA_FORCE_MIRROR=cloudpanel bash install/install-stack.sh
 ```
 
-This skips the slow launchpad attempt and goes straight to the CloudPanel CDN mirror (same packages, byte-equivalent installs).
+The mirror has the same PHP versions but not the `redis` and `imagick` extensions.
 
 ## Documentation
 
