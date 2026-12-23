@@ -505,3 +505,16 @@ SH
   [ "${logpaths}" -ge 3 ]
   [ "${logpaths}" = "${autos}" ]
 }
+
+@test "fail2ban port detection survives a failing sshd -T" {
+  # sshd -T fails while /run/sshd is missing: socket-activated SSH that nobody
+  # has connected to yet. That aborted --skip-hardening installs.
+  local fn
+  fn="$(sed -n '/^detect_ssh_port()/,/^}/p' "${REPO_ROOT}/harden/harden-fail2ban.sh")"
+  run bash -c "source ${REPO_ROOT}/install/lib/common.sh
+    sshd() { return 255; }
+    ${fn}
+    port=\"\$(detect_ssh_port)\"; echo \"port=\${port}\""
+  [ "$status" -eq 0 ]
+  assert_output --partial "port="
+}

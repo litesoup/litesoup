@@ -2,8 +2,10 @@ services:
   litesoup:
     build:
       context: .
-      dockerfile: Dockerfile.ubuntu2404-systemd
-    image: litesoup-test:ubuntu2404-systemd
+      dockerfile: Dockerfile.ubuntu-systemd
+      args:
+        UBUNTU_VERSION: ${UBUNTU_VERSION:-24.04}
+    image: litesoup-test:ubuntu${UBUNTU_VERSION:-24.04}-systemd
     container_name: litesoup-test
     privileged: true
     # Note: `cgroup: host` requires Compose >=2.18; on Docker Compose v2.15

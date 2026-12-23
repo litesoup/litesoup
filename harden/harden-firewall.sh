@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# harden/harden-firewall.sh -- configure ufw on Ubuntu 24.04: deny incoming,
+# harden/harden-firewall.sh -- configure ufw: deny incoming,
 # allow outgoing, allow sshd's actual port + 80/tcp + 443/tcp, then enable.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -46,7 +46,9 @@ detect_ssh_port() {
   if command -v sshd &>/dev/null; then
     # sshd -T reads the full config chain (including sshd_config.d/*.conf)
     # and outputs effective directives. Grep for the last `port N` line.
-    port="$(sshd -T 2>/dev/null | sed -n 's/^port //p' | tail -1)"
+    # Fails while /run/sshd is missing (socket-activated SSH that nobody has
+    # connected to yet); the fallback below handles that.
+    port="$(sshd -T 2>/dev/null | sed -n 's/^port //p' | tail -1 || true)"
   fi
   if [ -z "${port}" ]; then
     local conf="/etc/ssh/sshd_config"

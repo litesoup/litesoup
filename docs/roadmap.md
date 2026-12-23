@@ -10,7 +10,7 @@ A friendly look at where litesoup is today, where it's been, and where it's head
 
 ## Today (v0.7.1)
 
-What works right now, on a fresh Ubuntu 24.04 host:
+What works right now, on a fresh Ubuntu 24.04 or 26.04 host:
 
 - **One-line install.** `sudo bash install/install-stack.sh` turns a blank Ubuntu box into a working WordPress server in 14 stages.
 - **Multi-version PHP.** Install any subset of PHP 8.3 through 8.5 side-by-side. Pick the version per site at creation time, or flip an existing site to a different version with `site-set-php`.
@@ -44,7 +44,7 @@ These are queued — already designed or partly prototyped, not yet shipped. Ord
 - **Self-host an aptly mirror of packages.sury.org.** Today, when it is unreachable, we fall back to the CloudPanel CE mirror. That works but introduces a third-party dependency we'd rather own. A self-hosted aptly mirror removes the runtime dependency on either upstream.
 - **Per-service hardening for MariaDB and Redis.** v0.7.0 added per-service hardening for sshd, Apache, and PHP. MariaDB and Redis are the remaining two services that deserve the same treatment (managed override files, validate-then-reload, idempotent re-runs).
 - **OCSP stapling for TLS.** Better certificate revocation checking — clients don't have to phone home to the CA on every connection. The TLS work in v0.3.0 left this on the table deliberately to keep the first TLS release small.
-- **Distro support beyond Ubuntu 24.04.** Debian 12 and Ubuntu 22.04 are the two obvious targets. Distro detection is straightforward; the work is mostly testing each install/harden script against the older systemd / openssl / php-fpm packaging differences.
+- **Distro support beyond Ubuntu 24.04 and 26.04.** Debian 12 and Ubuntu 22.04 are the two obvious targets. Distro detection is straightforward; the work is mostly testing each install/harden script against the older systemd / openssl / php-fpm packaging differences.
 - **Sigstore-signed installer releases.** Provenance and tamper-evidence for the `install/install-stack.sh` you `curl | bash`. So you can verify what you're running came from this repo's CI, not a man-in-the-middle.
 - **`install-stack --remove-php=X.Y`.** Cleanup helper for when a PHP version is EOL and no live site uses it. Today you can install any subset side-by-side, but removing one is a manual apt dance.
 - **`tune/` package — performance tuning helpers.** `mariadb my.cnf` sized for the host, `opcache` sizing per PHP version, Apache MPM tuning. Same RAM-tier model as Redis maxmemory.

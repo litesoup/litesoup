@@ -6,11 +6,11 @@ nav_order: 2
 
 # Install litesoup
 
-Get a working WordPress stack on a fresh Ubuntu 24.04 server in about 10 to 15 minutes. One script, sane defaults, no surprises.
+Get a working WordPress stack on a fresh Ubuntu 24.04 or 26.04 server in about 10 to 15 minutes. One script, sane defaults, no surprises.
 
 ## Requirements
 
-- **Ubuntu 24.04 LTS.** No other distros, no other versions. The installer checks and refuses to run elsewhere.
+- **Ubuntu 24.04 LTS or 26.04 LTS.** The installer checks and refuses to run elsewhere. Support for 26.04 is new: it is tested in containers, not yet on a production server. Upgrading a litesoup server in place from 24.04 to 26.04 is not supported, because MariaDB moves from 10.11 to 11.8 and cannot go back. Set up a new 26.04 server and move the sites with `site/site-import.sh`.
 - **Root SSH access.** You'll run the script as `root` (or via `sudo`).
 - **A working SSH key on the host.** This only matters if you later pass `--no-password-auth` to `harden-ssh.sh`. The default install keeps password SSH on, so you won't lock yourself out — but adding a key now is still a good idea.
 - **1 GB RAM minimum.** 2 GB or more is more comfortable. The installer auto-tunes Redis based on what's available.

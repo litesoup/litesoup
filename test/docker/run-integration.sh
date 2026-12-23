@@ -16,7 +16,9 @@ if [ "$#" -lt 1 ]; then
   echo "  one apt install, one PHP download." >&2
   exit 64
 fi
-IMG="litesoup-test:ubuntu2404-systemd"
+# Ubuntu release to test on: 24.04 (default) or 26.04.
+UBUNTU_VERSION="${UBUNTU_VERSION:-24.04}"
+IMG="litesoup-test:ubuntu${UBUNTU_VERSION}-systemd"
 NAME="litesoup-test"
 
 cd "${REPO_ROOT}/test/docker"
@@ -25,7 +27,7 @@ cd "${REPO_ROOT}/test/docker"
 docker rm -f "${NAME}" >/dev/null 2>&1 || true
 
 # Build (cached after the first run)
-docker build -t "${IMG}" -f Dockerfile.ubuntu2404-systemd .
+docker build --build-arg "UBUNTU_VERSION=${UBUNTU_VERSION}" -t "${IMG}" -f Dockerfile.ubuntu-systemd .
 
 # Run with the flags systemd-in-Docker requires.
 # --cgroupns=host: systemd needs to see the host's cgroup tree

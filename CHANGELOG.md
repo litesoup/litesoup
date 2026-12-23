@@ -25,6 +25,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Added
 
+- **Ubuntu 26.04 LTS support.** The installer accepts 24.04 and 26.04, and CI
+  runs the integration tests on both. In-place upgrades from 24.04 are not
+  supported: set up a new server and import the sites.
 - **`install/migrate-php-repo.sh` moves an existing server to packages.sury.org.**
   **Existing servers:** re-running the installer keeps the old repository, so run
   this script on each one. It has `--dry-run`, keeps PHP versions, settings
@@ -32,6 +35,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **Memcached did not start on servers without IPv6**, because the package also
+  listens on `::1`. It now listens on 127.0.0.1 only.
+  (`install/lib/memcached.sh`)
+- **`--skip-hardening` installs stopped at stage 13 when nobody had connected
+  over SSH yet**, as with cloud-init: `sshd -T` fails without `/run/sshd`.
+  (`harden/harden-fail2ban.sh`)
 - **`redis` and `imagick` were skipped as "not available" even when the
   repository had them.** `apt-cache policy | grep -q` failed under `pipefail`.
   (`ensure_pkgs_optional` in `install/lib/apt.sh`)

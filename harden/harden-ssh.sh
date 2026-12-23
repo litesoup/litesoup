@@ -15,7 +15,7 @@ NO_ROOT_LOGIN=0
 
 usage() {
   cat <<'EOF'
-litesoup harden-ssh — write managed sshd hardening override for Ubuntu 24.04
+litesoup harden-ssh — write managed sshd hardening override
 
 Usage: sudo bash harden-ssh.sh [options]
 

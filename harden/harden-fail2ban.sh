@@ -24,7 +24,9 @@ APACHE_LOG_DIR="/var/log/apache2"
 detect_ssh_port() {
   local port=""
   if command -v sshd &>/dev/null; then
-    port="$(sshd -T 2>/dev/null | sed -n 's/^port //p' | tail -1)"
+    # Fails while /run/sshd is missing (socket-activated SSH that nobody has
+    # connected to yet); the fallback below handles that.
+    port="$(sshd -T 2>/dev/null | sed -n 's/^port //p' | tail -1 || true)"
   fi
   if [ -z "${port}" ]; then
     local conf="/etc/ssh/sshd_config"
@@ -44,7 +46,7 @@ detect_ssh_port() {
 
 usage() {
   cat <<'EOF'
-litesoup harden-fail2ban — install + configure fail2ban for Ubuntu 24.04
+litesoup harden-fail2ban — install + configure fail2ban
 
 Usage: sudo bash harden-fail2ban.sh [options]
 
