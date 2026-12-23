@@ -91,14 +91,10 @@ EOF
 #
 # CORE = required for the stack to function. install-stack.sh aborts if any
 #        of these are missing from the configured apt sources.
-# OPTIONAL = best-effort. Skipped with a log_warn when not resolvable. The
-#        two PECL extensions live here because the CloudPanel mirror
-#        fallback (see install/lib/apt.sh _ensure_repo_cloudpanel_php and
-#        issue #14) repackages only Sury's core PHP set; PECL builds like
-#        imagick + native redis client are NOT in that mirror. From
-#        packages.sury.org both install fine. When skipped, WP Redis Object Cache falls back
-#        to the bundled Predis pure-PHP client (slower but functional);
-#        WP image processing falls back to GD (already in CORE).
+# OPTIONAL = best-effort. Skipped with a log_warn when not resolvable: WP Redis
+#        Object Cache then uses its bundled Predis client, and image processing
+#        uses GD (already in CORE). CloudPanel builds have both inside
+#        php8.x-fpm, loaded from php.ini; there they are left alone.
 PHP_EXTENSIONS_CORE=(
   fpm cli common opcache mysql mbstring xml curl gd zip intl bcmath soap
 )
@@ -111,6 +107,41 @@ PHP_EXTENSIONS_OPTIONAL=(
 _php_repo_root() {
   if [ -n "${LITESOUP_REPO_ROOT:-}" ]; then echo "${LITESOUP_REPO_ROOT}"; return; fi
   ( cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd )
+}
+
+# php_extension_dir VERSION -- where that PHP keeps its .so files; "" if absent.
+php_extension_dir() {
+  "/usr/bin/php${1}" -n -r 'echo PHP_EXTENSION_DIR;' 2>/dev/null || true
+}
+
+: "${PHP_ETC_DIR:=/etc/php}"
+
+# php_ini_packaged_extensions VERSION -- names of the extensions that php.ini
+# loads and that have to come from a package, one per line. A .so file that no
+# package owns was built by hand: it stays where it is and is not listed.
+php_ini_packaged_extensions() {
+  local v="$1" dir name owner
+  dir="$(php_extension_dir "${v}")"
+  sed -nE 's/^[[:space:]]*(zend_)?extension[[:space:]]*=[[:space:]]*"?([^";[:space:]]+).*/\2/p' \
+      "${PHP_ETC_DIR}/${v}"/{fpm,cli}/php.ini 2>/dev/null | sed 's/\.so$//' | sort -u \
+    | while read -r name; do
+        case "${name}" in */*) continue ;; esac
+        if [ -e "${dir}/${name}.so" ]; then
+          owner="$(dpkg-query -S "${dir}/${name}.so" 2>/dev/null || true)"
+          [ -n "${owner}" ] || continue
+        fi
+        echo "${name}"
+      done
+}
+
+# php_ini_disable_extension VERSION NAME -- comment out NAME in php.ini, for when
+# a package loads it from conf.d. Loading it twice makes PHP warn on every start.
+php_ini_disable_extension() {
+  local v="$1" name="$2" f
+  for f in "${PHP_ETC_DIR}/${v}"/{fpm,cli}/php.ini; do
+    [ -f "${f}" ] || continue
+    sed -i -E "s/^([[:space:]]*extension[[:space:]]*=[[:space:]]*\"?${name}(\.so)?\"?[[:space:]]*(;.*)?)\$/;\1/" "${f}"
+  done
 }
 
 # ensure_php_fpm VERSION -- install PHP <VERSION> + extensions + FPM from
@@ -133,10 +164,14 @@ ensure_php_fpm() {
   done
   ensure_pkgs "${core_pkgs[@]}"
 
+  local ext_dir
+  ext_dir="$(php_extension_dir "${v}")"
   for ext in "${PHP_EXTENSIONS_OPTIONAL[@]}"; do
+    # Bundled in php-fpm (CloudPanel): the package would overwrite its file.
+    if [ -e "${ext_dir}/${ext}.so" ]; then continue; fi
     opt_pkgs+=("php${v}-${ext}")
   done
-  ensure_pkgs_optional "${opt_pkgs[@]}"
+  if [ "${#opt_pkgs[@]}" -gt 0 ]; then ensure_pkgs_optional "${opt_pkgs[@]}"; fi
 
   # Default `php` CLI -> PHP_VERSION_DEFAULT (only set when installing it).
   if [ "${v}" = "${PHP_VERSION_DEFAULT}" ] && command -v update-alternatives >/dev/null 2>&1; then

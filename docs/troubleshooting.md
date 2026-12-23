@@ -39,20 +39,15 @@ WARN: apt: php8.2-imagick has no Candidate -- skipping (optional)
 WARN: apt: php8.2-redis has no Candidate -- skipping (optional)
 ```
 
-**Cause.** The server gets PHP from the CloudPanel mirror, which has no PECL
-extensions such as `imagick` or `redis`. Before v0.12.0 this warning could also
-appear on servers using the PPA, where the packages did exist.
+**Cause.** Before v0.12.0 a bug reported these packages as missing even when the
+repository had them. Servers on `ppa:ondrej/php` were installed without them.
+CloudPanel builds showed the same warning, but they have both extensions built
+in; check with `php8.2 -m`.
 
-**Fix.** This is expected and the stack handles it for you:
-
-- **Redis Object Cache plugin** automatically falls back to the bundled
-  Predis pure-PHP client. Slower than the C extension, but functional.
-- **Image processing** falls back to GD (already installed as a CORE
-  extension). Plenty of WP themes never touch ImageMagick.
-
-If you need the C extensions, move the server to packages.sury.org with
+**Fix.** Move the server to packages.sury.org with
 `sudo bash install/migrate-php-repo.sh`, then run
-`sudo apt-get install php8.2-redis php8.2-imagick`.
+`sudo apt-get install php8.2-redis php8.2-imagick`. Until then WP Redis Object
+Cache uses its bundled Predis client, and image processing uses GD.
 
 ---
 

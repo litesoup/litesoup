@@ -52,7 +52,7 @@ curl -fsSL https://raw.githubusercontent.com/litesoup/litesoup/main/install.sh |
 sudo LITESOUP_PPA_FORCE_MIRROR=cloudpanel bash install/install-stack.sh
 ```
 
-The mirror has the same PHP versions but not the `redis` and `imagick` extensions.
+The mirror has the same PHP versions, with `redis`, `imagick` and `memcached` built into `phpX.Y-fpm`.
 
 ## Documentation
 

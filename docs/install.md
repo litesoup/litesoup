@@ -92,7 +92,7 @@ curl -fsSL https://raw.githubusercontent.com/litesoup/litesoup/main/install.sh |
 sudo LITESOUP_PPA_FORCE_MIRROR=cloudpanel bash install/install-stack.sh
 ```
 
-The mirror has the same PHP versions but not the `redis` and `imagick` extensions.
+The mirror has the same PHP versions, with `redis`, `imagick` and `memcached` built into `phpX.Y-fpm`.
 
 ## Moving an existing server to packages.sury.org
 
@@ -103,7 +103,7 @@ sudo bash install/migrate-php-repo.sh --dry-run
 sudo bash install/migrate-php-repo.sh
 ```
 
-PHP versions and settings stay the same. PHP-FPM restarts while its packages are replaced, so sites can fail for a few seconds: pick a quiet hour. If packages.sury.org cannot replace every PHP package, the script puts the old repository back and installs nothing. The old source file stays in `/etc/apt/sources.list.d/` as `*.disabled`.
+PHP versions, settings and extensions stay the same. PHP-FPM restarts while its packages are replaced, so sites can fail for a few seconds: pick a quiet hour. If packages.sury.org cannot replace every PHP package, the script puts the old repository back and installs nothing. That includes extensions such as ionCube that you enabled in a CloudPanel `php.ini`. The old source file stays in `/etc/apt/sources.list.d/` as `*.disabled`.
 
 ## Stage table
 

@@ -62,6 +62,49 @@ setup() {
   assert_output --partial "PKGS: php8.4-opcache"
 }
 
+@test "ensure_php_fpm leaves extensions bundled in php-fpm alone" {
+  # CloudPanel ships redis.so and imagick.so inside php8.x-fpm. Installing
+  # Ubuntu's php8.3-redis on top of that is a dpkg file conflict.
+  ensure_php_repo() { :; }
+  ensure_pkgs() { :; }
+  is_pkg_installed() { return 1; }
+  ensure_pkgs_optional() { echo "OPTIONAL: $*"; }
+  php_extension_dir() { echo "${BATS_TEST_TMPDIR}"; }
+  touch "${BATS_TEST_TMPDIR}/redis.so"
+  DRY_RUN=1 run -0 ensure_php_fpm "8.3"
+  assert_output --partial "OPTIONAL: php8.3-imagick"
+  refute_output --partial "OPTIONAL: php8.3-imagick php8.3-redis"
+}
+
+# ini_sandbox -- a php.ini as CloudPanel writes it, plus a self-compiled module.
+ini_sandbox() {
+  PHP_ETC_DIR="${BATS_TEST_TMPDIR}/etc"
+  mkdir -p "${PHP_ETC_DIR}/8.2/fpm" "${PHP_ETC_DIR}/8.2/cli" "${BATS_TEST_TMPDIR}/so"
+  printf '%s\n' 'memory_limit = 128M' ';extension=mysqli' ';zend_extension=ioncube_loader_lin_8.2.so' \
+    'extension=memcached.so' 'extension = redis' 'extension=custom.so' > "${PHP_ETC_DIR}/8.2/fpm/php.ini"
+  cp "${PHP_ETC_DIR}/8.2/fpm/php.ini" "${PHP_ETC_DIR}/8.2/cli/php.ini"
+  php_extension_dir() { echo "${BATS_TEST_TMPDIR}/so"; }
+  touch "${BATS_TEST_TMPDIR}/so/"{redis,custom}.so      # memcached.so: already gone
+  dpkg-query() { [[ "$*" == *redis.so ]] && echo "php8.2-fpm: redis.so"; }
+}
+
+@test "php_ini_packaged_extensions lists what a package has to provide" {
+  ini_sandbox
+  run -0 php_ini_packaged_extensions 8.2
+  assert_output "memcached
+redis"
+}
+
+@test "php_ini_disable_extension comments out only that extension" {
+  ini_sandbox
+  run -0 php_ini_disable_extension 8.2 redis
+  run -0 cat "${PHP_ETC_DIR}/8.2/fpm/php.ini"
+  assert_line ";extension = redis"
+  assert_line "extension=memcached.so"
+  assert_line "extension=custom.so"
+  run -0 grep -c '^;extension = redis' "${PHP_ETC_DIR}/8.2/cli/php.ini"
+}
+
 @test "ensure_php_82_fpm shim still works (deprecated)" {
   ensure_php_repo() { :; }
   ensure_pkgs() { local p; for p in "$@"; do echo "PKGS: $p"; done; }

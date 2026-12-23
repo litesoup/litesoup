@@ -112,6 +112,6 @@ Ubuntu ships one PHP version per release. To install PHP 8.0–8.5 side by side,
 
 `ensure_php_repo` in `install/lib/apt.sh` checks the signing key against a pinned fingerprint, writes `/etc/apt/sources.list.d/litesoup-php.sources`, and then checks that the repository really offers the requested `phpX.Y-fpm`. A reachable repository can still be empty, and Ubuntu has a PHP package of its own that would hide the problem.
 
-If that check fails, it falls back to the CloudPanel mirror, which repackages the same builds behind CloudFront. The mirror has no PECL extensions (`imagick`, `redis`): WP Redis Object Cache then uses its bundled Predis client, and image processing uses GD. Set `LITESOUP_PPA_FORCE_MIRROR=cloudpanel` to choose the mirror directly.
+If that check fails, it falls back to the CloudPanel mirror, which repackages the same builds behind CloudFront. The mirror puts `redis`, `imagick` and `memcached` inside `phpX.Y-fpm` and loads them from `php.ini`, so the installer does not add those packages there. Set `LITESOUP_PPA_FORCE_MIRROR=cloudpanel` to choose the mirror directly.
 
 A server that already has the PPA or the mirror keeps it until someone runs `install/migrate-php-repo.sh`.

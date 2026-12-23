@@ -48,9 +48,8 @@ ensure_pkgs() {
 # ensure_pkgs_optional PKG [PKG …] -- best-effort install. Packages not
 # resolvable in any configured repo are logged as warnings and skipped
 # (instead of failing the whole apt-get install). Use for extensions that
-# are nice-to-have but not required for the stack to function -- e.g.
-# php8.X-imagick / php8.X-redis when we're running off the CloudPanel
-# mirror, which doesn't carry PECL extensions. apt_update_once is invoked
+# are nice-to-have but not required for the stack to function, e.g.
+# php8.X-imagick / php8.X-redis. apt_update_once is invoked
 # so the apt-cache lookup sees fresh metadata.
 ensure_pkgs_optional() {
   apt_update_once
@@ -157,7 +156,8 @@ _ensure_repo_sury_php() {
 }
 
 # CloudPanel CE repackages Sury's PHP builds behind CloudFront: same package
-# names and paths, a +clp version suffix, no PECL extensions (imagick, redis).
+# names and paths, a +clp version suffix. imagick, redis and memcached are files
+# inside php8.x-fpm there, loaded from php.ini, not packages of their own.
 # It is a third party we do not control, hence the pinned key.
 _ensure_repo_cloudpanel_php() {
   local v="$1" arch host keyring="${APT_KEYRING_DIR}/cloudpanel-php.gpg"

@@ -22,6 +22,10 @@ chown litesoup: /home/litesoup/webapps/mig-test/mig.php
 fetch() { curl -fsS -H 'Host: mig.test' http://127.0.0.1/mig.php; }
 [[ "$(fetch)" == up\ * ]] || fail "precondition: site does not run PHP"
 
+# CloudPanel builds load redis, imagick and memcached from inside php8.2-fpm.
+modules() { "$1" -m 2>/dev/null | sort -u; }
+fpm_before="$(modules php-fpm8.2)"; cli_before="$(modules php8.2)"
+
 echo "[chk] --dry-run changes nothing"
 before="$(state)"
 bash install/migrate-php-repo.sh --dry-run
@@ -37,13 +41,19 @@ grep -q 'packages\.sury\.org' /etc/apt/sources.list.d/litesoup-php.sources
 lost_auto="$(comm -23 <(echo "${auto_before}") <(apt-mark showauto | sort))"
 [ -z "${lost_auto}" ] || fail "packages changed from auto to manual: ${lost_auto}"
 
+echo "[chk] no PHP extension got lost, and PHP starts without warnings"
+lost="$(comm -23 <(echo "${fpm_before}") <(modules php-fpm8.2))$(comm -23 <(echo "${cli_before}") <(modules php8.2))"
+[ -z "${lost}" ] || fail "extensions lost: ${lost}"
+warnings="$( { php-fpm8.2 -m; php8.2 -d display_startup_errors=1 -m; } 2>&1 | grep -i warning || true)"
+[ -z "${warnings}" ] || fail "PHP startup warnings: ${warnings}"
+
 echo "[chk] PHP still serves the site, only through litesoup pools"
 [[ "$(fetch)" == up\ * ]] || fail "site does not run PHP after the migration"
 for f in /etc/php/*/fpm/pool.d/*.conf; do
   case "${f##*/}" in litesoup-*|global.conf) ;; *) fail "vendor pool active: ${f}" ;; esac
 done
 
-echo "[chk] redis and imagick can be installed now"
+echo "[chk] redis and imagick can be installed"
 apt-get install -s php8.2-redis php8.2-imagick >/dev/null
 
 echo "[chk] second run changes nothing"
