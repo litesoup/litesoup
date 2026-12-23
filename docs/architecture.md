@@ -89,7 +89,7 @@ The mental model: every script is a convergence step toward a desired state, nev
 | 6 | Certbot + LE auto-renewal timer | Pulled from Ubuntu archive, no PPA needed. |
 | 7 | Redis | RAM-tier-sized maxmemory: `<2G→128mb`, `2–8G→512mb`, `≥8G→2gb`. Override with `--redis-maxmemory=SIZE`. |
 | 8 | Memcached | UDP off (`-U 0`), loopback only (`-l 127.0.0.1`). |
-| 9 | harden-ssh | Disables Ubuntu 24.04 socket-activated SSH, switches to standalone sshd on the configured port, writes safe sshd defaults. Runs before the firewall (issue #75). |
+| 9 | harden-ssh | Disables Ubuntu's socket-activated SSH, switches to standalone sshd on the configured port, writes safe sshd defaults. Runs before the firewall (issue #75). |
 | 10 | harden-firewall (ufw) | Opens the sshd port + 80/443; deny everything else. |
 | 11 | harden-fail2ban | Watches Apache + sshd logs. Has to run after stage 1 so the log files exist. |
 | 12 | harden-unattended-upgrades | Security updates only. |

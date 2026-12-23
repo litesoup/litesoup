@@ -24,7 +24,7 @@ The lines above the error say why: the host is unreachable, the signing key
 changed, or the repository has no build for this Ubuntu release.
 
 **Fix.** Check that the server can reach
-`https://packages.sury.org/php/dists/noble/InRelease`, then run the installer
+`https://packages.sury.org/php/dists/noble/InRelease` (`resolute` on 26.04), then run the installer
 again. A key fingerprint mismatch needs a review, not a retry: the pinned
 fingerprints are in `install/lib/apt.sh`.
 

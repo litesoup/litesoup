@@ -6,7 +6,7 @@
 [![Latest Release](https://img.shields.io/github/v/release/codetot-web/litesoup)](https://github.com/codetot-web/litesoup/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-One bash script turns a fresh **Ubuntu 24.04** box into a production-ready WordPress host:
+One bash script turns a fresh **Ubuntu 24.04 or 26.04** box into a production-ready WordPress host:
 
 - **Apache 2.4** + multi-version **PHP 8.3–8.5** + **MariaDB** + **wp-cli** + **certbot**
 - **Redis** + **Memcached** with safe loopback defaults
@@ -21,7 +21,7 @@ Built for agencies hosting 5–50 client sites per box who don't want runcloud l
 curl -fsSL https://raw.githubusercontent.com/litesoup/litesoup/main/install.sh | sudo bash
 ```
 
-That's a working WordPress stack. ~10–15 min on a fresh Ubuntu 24.04 box.
+That's a working WordPress stack. ~10–15 min on a fresh box.
 
 Once the stack is installed, create your first site:
 

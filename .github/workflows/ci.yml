@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
 
 permissions:
@@ -41,7 +41,7 @@ jobs:
       - name: Run bats unit tests
         run: ./test/bats/bats-core/bin/bats test/bats/
 
-  # Single integration job: spins ONE systemd-enabled container and runs all
+  # Single integration job: spins ONE systemd-enabled container per Ubuntu release and runs all
   # three integration scripts inside it in sequence. Previously this was three
   # `needs:`-chained jobs each spinning a fresh container -- which meant
   # install-stack.sh (apt install + PHP) ran 3x per CI.
@@ -50,6 +50,12 @@ jobs:
   # SCRIPT ===" / "=== FAILED in SCRIPT ===" markers.
   integration:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ["24.04", "26.04"]
+    env:
+      UBUNTU_VERSION: ${{ matrix.ubuntu }}
     steps:
       - uses: actions/checkout@v4
         with: { submodules: recursive }

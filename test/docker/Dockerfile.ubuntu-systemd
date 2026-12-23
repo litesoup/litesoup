@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1.7
-FROM ubuntu:24.04
+ARG UBUNTU_VERSION=24.04
+FROM ubuntu:${UBUNTU_VERSION}
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LC_ALL=C.UTF-8 \
@@ -11,7 +12,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates curl wget gnupg sudo lsb-release \
         software-properties-common iproute2 procps \
         openssh-server cron \
+    && if [ "$(. /etc/os-release && echo "${VERSION_ID}")" = "26.04" ]; then \
+         apt-get install -y --no-install-recommends sudo-rs; fi \
     && apt-get clean && rm -rf /var/lib/apt/lists/*
+
+# Ubuntu 26.04 servers use sudo-rs as `sudo`; the sudo package alone brings the
+# classic one.
 
 # openssh-server is REQUIRED, not incidental: install-stack runs harden-ssh.sh,
 # which writes /etc/ssh/sshd_config.d/52-litesoup-harden.conf and exits 1 when

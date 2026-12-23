@@ -33,7 +33,7 @@ source "${LIB_DIR}/memcached.sh"
 
 usage() {
   cat <<'EOF'
-litesoup install-stack — MVP WordPress stack for Ubuntu 24.04
+litesoup install-stack — MVP WordPress stack for Ubuntu 24.04 and 26.04
 
 Usage: sudo bash install-stack.sh [options]
 
@@ -194,7 +194,7 @@ main() {
   fi
 
   require_root
-  require_ubuntu_2404
+  require_supported_ubuntu
 
   # Stage count: without --skip-hardening, hardening stages 11-17 run, including
   # harden-ssh.sh (which disables Ubuntu 24.04 socket-activated SSH and switches

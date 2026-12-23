@@ -8,7 +8,7 @@ nav_order: 1
 
 WordPress hosting on your own VPS. Sane defaults, no lock-in.
 
-One bash script turns a fresh Ubuntu 24.04 box into a production-ready WordPress host. Apache + multi-version PHP + MariaDB + Redis + Memcached + TLS + firewall + fail2ban + auto-updates. Each site runs as its own UNIX user with isolated PHP-FPM, never as `www-data`.
+One bash script turns a fresh Ubuntu 24.04 or 26.04 box into a production-ready WordPress host. Apache + multi-version PHP + MariaDB + Redis + Memcached + TLS + firewall + fail2ban + auto-updates. Each site runs as its own UNIX user with isolated PHP-FPM, never as `www-data`.
 
 Built for agencies hosting 5–50 sites per box who don't want to pay $25/month for runcloud and don't want to babysit Docker.
 
