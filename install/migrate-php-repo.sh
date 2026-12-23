@@ -25,7 +25,8 @@ Options:
 
 Replaces ppa:ondrej/php (no updates since 2026-11-20) or the CloudPanel mirror,
 then installs the packages.sury.org build of every PHP package that came from
-there. PHP-FPM restarts once per version, so run it at a quiet hour.
+there. PHP-FPM restarts while its packages are replaced, so sites can fail for a
+few seconds: run it at a quiet hour.
 
 The old source file is kept as <file>.disabled. If packages.sury.org cannot
 replace every PHP package, the old source is put back and nothing is installed.

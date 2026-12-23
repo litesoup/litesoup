@@ -103,7 +103,7 @@ sudo bash install/migrate-php-repo.sh --dry-run
 sudo bash install/migrate-php-repo.sh
 ```
 
-PHP versions and settings stay the same, and PHP-FPM restarts once per version. If packages.sury.org cannot replace every PHP package, the script puts the old repository back and installs nothing. The old source file stays in `/etc/apt/sources.list.d/` as `*.disabled`.
+PHP versions and settings stay the same. PHP-FPM restarts while its packages are replaced, so sites can fail for a few seconds: pick a quiet hour. If packages.sury.org cannot replace every PHP package, the script puts the old repository back and installs nothing. The old source file stays in `/etc/apt/sources.list.d/` as `*.disabled`.
 
 ## Stage table
 

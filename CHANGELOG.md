@@ -21,7 +21,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **`install/migrate-php-repo.sh` moves an existing server to packages.sury.org.**
   **Existing servers:** re-running the installer keeps the old repository, so run
   this script on each one. It has `--dry-run`, keeps PHP versions and settings,
-  and restarts PHP-FPM once per version.
+  and restarts PHP-FPM.
 
 ### Fixed
 
