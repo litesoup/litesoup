@@ -22,7 +22,7 @@ so you can re-apply or update one piece without touching the rest. Pass
 - **stage 12 — harden-firewall.sh** — installs ufw, denies inbound by
   default, opens SSH (auto-detected port) + 80/tcp + 443/tcp.
 - **stage 13 — harden-fail2ban.sh** — installs fail2ban, ships managed
-  jails for sshd and apache-auth.
+  jails for sshd, apache-auth, apache-badbots and wp-login.
 - **stage 14 — harden-unattended-upgrades.sh** — turns on
   security-only auto-updates, no auto-reboot.
 - **stage 15 — harden-apache.sh** — hides version banner, adds three
@@ -63,14 +63,28 @@ and ufw is active.
 sudo bash harden/harden-fail2ban.sh
 ```
 
-Writes two managed jails:
+Writes four managed jails:
 
 - `/etc/fail2ban/jail.d/litesoup-sshd.local` — sshd jail using the
   systemd backend, 3 retries, 1-hour ban. Port matches the live sshd
   port (same parser as the firewall script — they cannot diverge).
 - `/etc/fail2ban/jail.d/litesoup-apache-auth.local` — apache-auth
   jail watching `/var/log/apache2/*error.log`, 5 retries, 1-hour ban.
-  Skipped (with a warning) if Apache isn't installed yet.
+- `/etc/fail2ban/jail.d/litesoup-apache-badbots.local` — known scanner
+  user agents in the access logs, 1 hit, 7-day ban.
+- `/etc/fail2ban/jail.d/litesoup-wp-login.local` — requests to
+  `/wp-login.php` in the HTTPS access logs, 8 in 10 minutes, 4-hour ban.
+
+The three Apache jails are skipped (with a warning) if Apache isn't
+installed yet. They set `backend = auto`; without it, Ubuntu 24.04's
+default (`systemd`) makes fail2ban ignore the log files.
+
+Creating or changing a site reloads fail2ban so it watches the new logs.
+To check that a jail really watches a file:
+
+```bash
+sudo fail2ban-client get wp-login logpath
+```
 
 fail2ban is reloaded only when a jail file actually changed.
 
