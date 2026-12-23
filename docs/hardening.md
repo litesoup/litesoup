@@ -14,7 +14,7 @@ so you can re-apply or update one piece without touching the rest. Pass
 
 ## What runs by default
 
-- **stage 11 — harden-ssh.sh** — disables Ubuntu 24.04 socket-activated
+- **stage 11 — harden-ssh.sh** — disables Ubuntu's socket-activated
   SSH (`ssh.socket`) and switches to standalone sshd on the configured
   port, then writes safe sshd defaults. **Must run before the firewall**
   so the port UFW opens is the one sshd actually listens on (see the
@@ -76,7 +76,7 @@ Writes four managed jails:
   `/wp-login.php` in the HTTPS access logs, 8 in 10 minutes, 4-hour ban.
 
 The three Apache jails are skipped (with a warning) if Apache isn't
-installed yet. They set `backend = auto`; without it, Ubuntu 24.04's
+installed yet. They set `backend = auto`; without it, Ubuntu's
 default (`systemd`) makes fail2ban ignore the log files.
 
 Creating or changing a site reloads fail2ban so it watches the new logs.
@@ -138,7 +138,7 @@ This script never touches `/etc/ssh/sshd_config`. That file is
 package-managed; apt rewrites it on upgrades. The drop-in directory is
 the supported extension point.
 
-**Socket activation (Ubuntu 24.04).** Ubuntu 24.04 ships
+**Socket activation.** Ubuntu 24.04 and later ship
 socket-activated SSH by default: `ssh.socket` binds the **default** port
 and spawns sshd on demand — regardless of the `Port` directive in the
 config chain. If you set a non-standard port via a drop-in, the socket

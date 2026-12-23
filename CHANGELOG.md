@@ -40,7 +40,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   (`install/lib/memcached.sh`)
 - **`--skip-hardening` installs stopped at stage 13 when nobody had connected
   over SSH yet**, as with cloud-init: `sshd -T` fails without `/run/sshd`.
-  (`harden/harden-fail2ban.sh`)
+  (`harden/harden-fail2ban.sh`, `harden/harden-firewall.sh`)
 - **`redis` and `imagick` were skipped as "not available" even when the
   repository had them.** `apt-cache policy | grep -q` failed under `pipefail`.
   (`ensure_pkgs_optional` in `install/lib/apt.sh`)

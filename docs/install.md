@@ -142,7 +142,7 @@ check** (`verify_ssh_access`) that confirms sshd is listening on the
 configured port, UFW allows it, and `ssh.socket` is disabled — aborting
 rather than declaring success if the operator is about to be locked out.
 This is why sshd hardening (stage 9) runs **before** the firewall (stage
-10): on Ubuntu 24.04, socket-activated SSH binds the default port
+10): on Ubuntu, socket-activated SSH binds the default port
 regardless of the `Port` directive, so the firewall must open the port
 standalone sshd actually listens on.
 
