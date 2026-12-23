@@ -7,11 +7,16 @@
 [ -n "${LITESOUP_PHP_SH:-}" ] && return 0
 LITESOUP_PHP_SH=1
 
-PHP_VERSION_DEFAULT="8.2"
+PHP_VERSION_DEFAULT="8.4"
 
 # All PHP versions this installer knows how to provision.
 # Plan I.B scope; expand here when a new release lands.
-SUPPORTED_PHP_VERSIONS=(8.0 8.1 8.2 8.3 8.4 8.5)
+SUPPORTED_PHP_VERSIONS=(8.3 8.4 8.5)
+
+# Versions older litesoup releases installed. Never installed now, and no new
+# site can use them, but sites already on them can still be managed: pool tier,
+# TLS, domain, and install/migrate-php-repo.sh.
+LEGACY_PHP_VERSIONS=(8.0 8.1 8.2)
 
 # validate_php_version VERSION -- exits 0 if VERSION is in SUPPORTED_PHP_VERSIONS,
 # 1 otherwise. Caller is responsible for any user-facing error message.
@@ -22,6 +27,12 @@ validate_php_version() {
     [ "${s}" = "${v}" ] && return 0
   done
   return 1
+}
+
+# validate_managed_php_version VERSION -- like validate_php_version, but also
+# accepts versions that only existing sites use.
+validate_managed_php_version() {
+  [[ " ${LEGACY_PHP_VERSIONS[*]} " == *" $1 "* ]] || validate_php_version "$1"
 }
 
 # All FPM pool sizing tiers this installer knows about. Tier is a property of
@@ -173,9 +184,20 @@ ensure_php_fpm() {
   done
   if [ "${#opt_pkgs[@]}" -gt 0 ]; then ensure_pkgs_optional "${opt_pkgs[@]}"; fi
 
-  # Default `php` CLI -> PHP_VERSION_DEFAULT (only set when installing it).
+  # Default `php` CLI -> PHP_VERSION_DEFAULT (only set when installing it). Not
+  # while an older PHP is installed: wp-cron runs every site through `php`, and
+  # sites still on that version would jump to the new one.
   if [ "${v}" = "${PHP_VERSION_DEFAULT}" ] && command -v update-alternatives >/dev/null 2>&1; then
-    run_or_dryrun update-alternatives --set php "/usr/bin/php${v}"
+    local old legacy_installed=()
+    for old in "${LEGACY_PHP_VERSIONS[@]}"; do
+      if is_pkg_installed "php${old}-cli"; then legacy_installed+=("${old}"); fi
+    done
+    if [ "${#legacy_installed[@]}" -eq 0 ]; then
+      run_or_dryrun update-alternatives --set php "/usr/bin/php${v}"
+    else
+      log_warn "php: PHP ${legacy_installed[*]} is no longer supported; the php command is left unchanged"
+      log_warn "php: move sites with site/site-set-php.sh, then: update-alternatives --set php /usr/bin/php${v}"
+    fi
   fi
 
   # Start FPM with its default pool first, then disable any vendor-shipped
@@ -237,12 +259,6 @@ disable_vendor_php_pools() {
   fi
 }
 
-# DEPRECATED -- kept as a back-compat shim for v0.1.0 callers. Removed in v0.3.0.
-ensure_php_82_fpm() {
-  log_warn "ensure_php_82_fpm is deprecated; use ensure_php_fpm 8.2"
-  ensure_php_fpm "8.2"
-}
-
 # Per-user FPM socket path. Pool key = <user>-php<version>.
 php_fpm_socket_for_user() {
   local user="${1:?user required}" v="${2:-${PHP_VERSION_DEFAULT}}"
@@ -256,7 +272,7 @@ ensure_php_pool_for_user() {
   local user="${1:?user required}"
   local v="${2:?version required}"
   local tier="${3:-small}"
-  validate_php_version "${v}" \
+  validate_managed_php_version "${v}" \
     || { log_error "php: unsupported version ${v}"; return 1; }
   validate_pool_tier "${tier}" \
     || { log_error "php: unsupported tier ${tier}"; return 1; }
@@ -357,10 +373,4 @@ _php_pool_current_tier() {
     50) echo "large" ;;
     *)  echo "unknown" ;;
   esac
-}
-
-# DEPRECATED -- kept as a back-compat shim for v0.1.0 callers. Removed in v0.3.0.
-ensure_php_82_pool_for_user() {
-  log_warn "ensure_php_82_pool_for_user is deprecated; use ensure_php_pool_for_user <user> 8.2"
-  ensure_php_pool_for_user "${1}" "8.2"
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# site/site-create.sh -- create a WordPress site (Plan I.A: PHP 8.2 only).
+# site/site-create.sh -- create a WordPress site.
 # Sites live at /home/<user>/webapps/<domain>/, owned by <user>:<user>.
 # PHP runs in the per-user FPM pool (created on demand).
 # Usage:

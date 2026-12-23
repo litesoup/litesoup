@@ -9,15 +9,46 @@ setup() {
   source "${REPO_ROOT}/install/lib/php.sh"
 }
 
-@test "SUPPORTED_PHP_VERSIONS contains 8.0 through 8.5" {
-  for v in 8.0 8.1 8.2 8.3 8.4 8.5; do
-    [[ " ${SUPPORTED_PHP_VERSIONS[*]} " == *" ${v} "* ]] \
-      || { echo "missing ${v} in SUPPORTED_PHP_VERSIONS"; return 1; }
-  done
+@test "only PHP 8.3 to 8.5 can be installed" {
+  [ "${SUPPORTED_PHP_VERSIONS[*]}" = "8.3 8.4 8.5" ]
 }
 
-@test "PHP_VERSION_DEFAULT remains 8.2" {
-  [ "${PHP_VERSION_DEFAULT}" = "8.2" ]
+@test "PHP_VERSION_DEFAULT is 8.4" {
+  [ "${PHP_VERSION_DEFAULT}" = "8.4" ]
+}
+
+@test "ensure_php_fpm refuses to install PHP 8.2" {
+  run -1 ensure_php_fpm "8.2"
+  assert_output --partial "8.3 8.4 8.5"
+}
+
+# cli_default_case INSTALLED_PKG -- run ensure_php_fpm 8.4 on a box that has it.
+cli_default_case() {
+  HAVE="$1"
+  ensure_php_repo() { :; }
+  ensure_pkgs() { :; }
+  ensure_pkgs_optional() { :; }
+  is_pkg_installed() { [ "$1" = "${HAVE}" ]; }
+  update-alternatives() { :; }
+  DRY_RUN=1 run -0 ensure_php_fpm "8.4"
+}
+
+@test "the php command becomes 8.4 on a new box" {
+  cli_default_case none
+  assert_output --partial "update-alternatives --set php /usr/bin/php8.4"
+}
+
+@test "the php command stays as it is while PHP 8.2 is installed" {
+  # wp-cron runs every site through the default php command.
+  cli_default_case php8.2-cli
+  refute_output --partial "[DRYRUN] update-alternatives"
+  assert_output --partial "site-set-php"
+}
+
+@test "existing PHP 8.2 pools can still be managed" {
+  ensure_user() { :; }; export -f ensure_user
+  DRY_RUN=1 run -0 ensure_php_pool_for_user alice "8.2" medium
+  assert_output --partial "alice-php8.2"
 }
 
 @test "validate_php_version accepts supported versions" {
@@ -26,6 +57,7 @@ setup() {
 
 @test "validate_php_version rejects unsupported versions" {
   run -1 validate_php_version "7.4"
+  run -1 validate_php_version "8.2"
   run -1 validate_php_version "9.0"
   run -1 validate_php_version "garbage"
 }
@@ -48,7 +80,7 @@ setup() {
   assert_output --partial "PKGS: php8.3-fpm"
   assert_output --partial "PKGS: php8.3-cli"
   assert_output --partial "RUN: systemctl enable --now php8.3-fpm"
-  refute_output --partial "php8.2-fpm"
+  refute_output --partial "php8.4-fpm"
 }
 
 @test "ensure_php_fpm skips the opcache package for 8.5, which builds it in" {
@@ -105,15 +137,6 @@ redis"
   run -0 grep -c '^;extension = redis' "${PHP_ETC_DIR}/8.2/cli/php.ini"
 }
 
-@test "ensure_php_82_fpm shim still works (deprecated)" {
-  ensure_php_repo() { :; }
-  ensure_pkgs() { local p; for p in "$@"; do echo "PKGS: $p"; done; }
-  run_or_dryrun() { echo "RUN: $*"; }
-  export -f ensure_php_repo ensure_pkgs run_or_dryrun
-  DRY_RUN=1 run -0 ensure_php_82_fpm
-  assert_output --partial "PKGS: php8.2-fpm"
-}
-
 @test "ensure_php_pool_for_user rejects unsupported version" {
   ensure_user() { :; }; export -f ensure_user
   run -1 ensure_php_pool_for_user alice "7.4"
@@ -127,15 +150,7 @@ redis"
   DRY_RUN=1 run -0 ensure_php_pool_for_user alice "8.3"
   assert_output --partial "INFO: php: creating pool alice-php8.3"
   assert_output --partial "/run/php/alice-php8.3-fpm.sock"
-  refute_output --partial "alice-php8.2"
-}
-
-@test "ensure_php_82_pool_for_user shim still works (deprecated)" {
-  ensure_user() { :; }; export -f ensure_user
-  log_info() { echo "INFO: $*"; }; export -f log_info
-
-  DRY_RUN=1 run -0 ensure_php_82_pool_for_user alice
-  assert_output --partial "alice-php8.2"
+  refute_output --partial "alice-php8.4"
 }
 
 @test "SUPPORTED_POOL_TIERS contains small, medium, large" {

@@ -61,7 +61,7 @@ Pick a specific PHP version:
 sudo bash site/site-create.sh \
   --name=myapp \
   --domain=legacy.example.com \
-  --php=8.1
+  --php=8.3
 ```
 
 Custom user for per-client isolation (the user is created if missing):

@@ -21,6 +21,6 @@ db=$(mysql --defaults-file=/root/.litesoup-mariadb-root -Nse \
 
 # User and per-user pool must remain (they may host other sites)
 id litesoup >/dev/null
-[ -f /etc/php/8.2/fpm/pool.d/litesoup-php8.2.conf ]
+[ -f /etc/php/8.4/fpm/pool.d/litesoup-php8.4.conf ]
 
 echo "03_site_delete: PASS"

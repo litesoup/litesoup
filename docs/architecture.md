@@ -108,7 +108,7 @@ The "services first, lock down second" ordering is deliberate: every hardening s
 
 ## Where PHP comes from
 
-Ubuntu ships one PHP version per release. To install PHP 8.0–8.5 side by side, litesoup uses [packages.sury.org](https://packages.sury.org/php/), Ondřej Surý's own repository. Up to v0.11.0 it used his Launchpad PPA; that PPA is now labelled deprecated and has had no builds since 2026-11-20.
+Ubuntu ships one PHP version per release. To install PHP 8.3–8.5 side by side, litesoup uses [packages.sury.org](https://packages.sury.org/php/), Ondřej Surý's own repository. Up to v0.11.0 it used his Launchpad PPA; that PPA is now labelled deprecated and has had no builds since 2026-11-20.
 
 `ensure_php_repo` in `install/lib/apt.sh` checks the signing key against a pinned fingerprint, writes `/etc/apt/sources.list.d/litesoup-php.sources`, and then checks that the repository really offers the requested `phpX.Y-fpm`. A reachable repository can still be empty, and Ubuntu has a PHP package of its own that would hide the problem.
 

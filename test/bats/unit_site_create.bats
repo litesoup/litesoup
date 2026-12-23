@@ -30,7 +30,7 @@ STUBS
 @test "site-create defaults to PHP_VERSION_DEFAULT when --php omitted" {
   run -0 env LITESOUP_ALLOW_TEST_STUBS=1 LITESOUP_TEST_STUBS="${STUBS_FILE}" DRY_RUN=1 \
     bash "${REPO_ROOT}/site/site-create.sh" --name=example --domain=example.test
-  assert_output --partial "POOL: litesoup 8.2"
+  assert_output --partial "POOL: litesoup 8.4"
 }
 
 @test "site-create routes vhost socket to chosen --php" {
@@ -140,7 +140,7 @@ certbot_self_signed() { :; }
 STUBS
   run -0 env LITESOUP_ALLOW_TEST_STUBS=1 LITESOUP_TEST_STUBS="${STUBS_FILE}" DRY_RUN=1 \
     bash "${REPO_ROOT}/site/site-create.sh" --name=example --domain=example.test
-  assert_output --partial "POOL: litesoup 8.2 medium"
+  assert_output --partial "POOL: litesoup 8.4 medium"
 }
 
 @test "site-create --tier=medium passes through to ensure_php_pool_for_user" {
@@ -158,7 +158,7 @@ certbot_self_signed() { :; }
 STUBS
   run -0 env LITESOUP_ALLOW_TEST_STUBS=1 LITESOUP_TEST_STUBS="${STUBS_FILE}" DRY_RUN=1 \
     bash "${REPO_ROOT}/site/site-create.sh" --name=example --domain=example.test --tier=medium
-  assert_output --partial "POOL: litesoup 8.2 medium"
+  assert_output --partial "POOL: litesoup 8.4 medium"
 }
 
 @test "site-create --tier=garbage rejected" {

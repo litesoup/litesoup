@@ -17,7 +17,7 @@ entries on this page started life as a bug report.
 ## 1. `no usable repository for PHP X.Y` during install
 
 **Symptom.** `install/install-stack.sh` aborts in stage 2 (PHP install) with
-`php: no usable repository for PHP 8.2`.
+`php: no usable repository for PHP 8.4`.
 
 **Cause.** Neither packages.sury.org nor the CloudPanel mirror could be used.
 The lines above the error say why: the host is unreachable, the signing key
@@ -30,23 +30,23 @@ fingerprints are in `install/lib/apt.sh`.
 
 ---
 
-## 2. `php8.2-imagick` or `php8.2-redis` skipped with a warning
+## 2. `php8.4-imagick` or `php8.4-redis` skipped with a warning
 
 **Symptom.** Toward the end of the PHP stage you see something like:
 
 ```
-WARN: apt: php8.2-imagick has no Candidate -- skipping (optional)
-WARN: apt: php8.2-redis has no Candidate -- skipping (optional)
+WARN: apt: php8.4-imagick has no Candidate -- skipping (optional)
+WARN: apt: php8.4-redis has no Candidate -- skipping (optional)
 ```
 
 **Cause.** Before v0.12.0 a bug reported these packages as missing even when the
 repository had them. Servers on `ppa:ondrej/php` were installed without them.
 CloudPanel builds showed the same warning, but they have both extensions built
-in; check with `php8.2 -m`.
+in; check with `php8.4 -m`.
 
 **Fix.** Move the server to packages.sury.org with
 `sudo bash install/migrate-php-repo.sh`, then run
-`sudo apt-get install php8.2-redis php8.2-imagick`. Until then WP Redis Object
+`sudo apt-get install php8.4-redis php8.4-imagick`. Until then WP Redis Object
 Cache uses its bundled Predis client, and image processing uses GD.
 
 ---

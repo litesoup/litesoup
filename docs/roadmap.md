@@ -13,7 +13,7 @@ A friendly look at where litesoup is today, where it's been, and where it's head
 What works right now, on a fresh Ubuntu 24.04 host:
 
 - **One-line install.** `sudo bash install/install-stack.sh` turns a blank Ubuntu box into a working WordPress server in 14 stages.
-- **Multi-version PHP.** Install any subset of PHP 8.0 through 8.5 side-by-side. Pick the version per site at creation time, or flip an existing site to a different version with `site-set-php`.
+- **Multi-version PHP.** Install any subset of PHP 8.3 through 8.5 side-by-side. Pick the version per site at creation time, or flip an existing site to a different version with `site-set-php`.
 - **Real HTTPS, automatically.** `site-create --tls=letsencrypt --email=you@example.com` provisions a Let's Encrypt cert via HTTP-01, wires up HTTP/2, modern ciphers, HSTS, and HTTP→HTTPS redirect. Auto-renews via `certbot.timer`. Self-signed mode for local/dev domains.
 - **Per-tier FPM pool sizing.** `--tier=small|medium|large` selects worker pool sizing (5/20/50 children). Retune any pool retroactively with `site-set-tier`.
 - **Caching infrastructure.** Redis (with auth, RAM-tier-sized maxmemory, loopback-bound) and Memcached (UDP off, loopback-bound) installed and configured. Every new site gets `WP_CACHE_KEY_SALT` and Redis connection constants injected into `wp-config.php` — pick any cache plugin (Redis Object Cache, LiteSpeed Cache, W3TC, WP Rocket) and it Just Works.

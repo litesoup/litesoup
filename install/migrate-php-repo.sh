@@ -50,7 +50,7 @@ restore_sources() {
 # installed_fpm_versions -- X.Y of every installed phpX.Y-fpm, one per line.
 installed_fpm_versions() {
   local v
-  for v in "${SUPPORTED_PHP_VERSIONS[@]}"; do
+  for v in "${LEGACY_PHP_VERSIONS[@]}" "${SUPPORTED_PHP_VERSIONS[@]}"; do
     if is_pkg_installed "php${v}-fpm"; then echo "${v}"; fi
   done
 }

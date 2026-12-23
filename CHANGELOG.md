@@ -8,6 +8,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 
+- **PHP 8.4 is the new default, and PHP 8.0, 8.1 and 8.2 can no longer be
+  installed.** Supported: 8.3, 8.4 and 8.5. A default install now has 8.3 and 8.4.
+  Existing sites on 8.2 or older keep running and can still be managed; move them
+  with `site/site-set-php.sh`. The installer leaves the `php` command alone while
+  one of those versions is installed, because wp-cron uses it for every site.
+  (`install/lib/php.sh`)
+
 - **PHP now comes from packages.sury.org instead of `ppa:ondrej/php`.** The PPA
   is labelled deprecated and has had no builds since 2026-11-20, so servers on it
   no longer get PHP security fixes. The CloudPanel mirror stays as the fallback,
