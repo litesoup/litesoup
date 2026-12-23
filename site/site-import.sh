@@ -16,7 +16,7 @@
 #   --old-url=URL        Required. The site's previous URL for search-replace.
 #   --cdn-domain=DOMAIN  CDN domain for uploads (sets CDN_DOMAIN in wp-config).
 #   --user=NAME          System user (default: litesoup; created if missing).
-#   --php=X.Y            PHP version (default: 8.2).
+#   --php=X.Y            PHP version (default: 8.4).
 #   --tier=TIER          FPM pool tier: small|medium|large (default: small).
 #   --tls=MODE           TLS mode: letsencrypt|self-signed|none (default: none).
 #   --email=ADDR         Required when --tls=letsencrypt.
@@ -90,7 +90,7 @@ Options:
   --git-branch=BRANCH  Git branch/tag/SHA (default: repo default).
   --cdn-domain=DOMAIN  CDN domain for uploads (sets CDN_DOMAIN in wp-config).
   --user=NAME          System user (default: litesoup).
-  --php=X.Y            PHP version (default: 8.2).
+  --php=X.Y            PHP version (default: 8.4).
   --tier=TIER          FPM pool tier: small|medium|large (default: small).
   --tls=MODE           TLS: letsencrypt|self-signed|none (default: none).
   --email=ADDR         Required when --tls=letsencrypt.

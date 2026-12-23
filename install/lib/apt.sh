@@ -171,10 +171,10 @@ _ensure_repo_cloudpanel_php() {
       ;;
   esac
   _install_pinned_key "https://${host}/key.gpg" "${CLOUDPANEL_KEY_FPR}" "${keyring}" || return 1
-  # One component per PHP version; list all of SUPPORTED_PHP_VERSIONS (php.sh)
-  # so any later --php-versions= choice resolves.
+  # One component per PHP version: SUPPORTED_PHP_VERSIONS (php.sh), so any later
+  # --php-versions= choice resolves.
   _register_php_repo "${v}" "${host}" "https://${host}/" \
-    "main php-8.0 php-8.1 php-8.2 php-8.3 php-8.4 php-8.5" "${keyring}"
+    "main php-8.3 php-8.4 php-8.5" "${keyring}"
 }
 
 # _register_php_repo VERSION HOST URI COMPONENTS KEYRING -- write PHP_REPO_FILE

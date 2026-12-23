@@ -65,7 +65,7 @@ parse_args() {
   if ! [[ "${USER_NAME}" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then
     log_error "invalid user name: ${USER_NAME}"; exit 64
   fi
-  validate_php_version "${PHP_VERSION}" \
+  validate_managed_php_version "${PHP_VERSION}" \
     || { log_error "unsupported PHP version: ${PHP_VERSION} (allowed: ${SUPPORTED_PHP_VERSIONS[*]})"; exit 64; }
   case "${POOL_TIER}" in
     small|medium|large) ;;

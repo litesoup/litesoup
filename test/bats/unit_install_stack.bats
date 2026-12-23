@@ -18,12 +18,12 @@ load test_helper
 }
 
 @test "install-stack rejects malformed --php-versions" {
-  run -64 bash "${REPO_ROOT}/install/install-stack.sh" --php-versions=8.2,, --dry-run
+  run -64 bash "${REPO_ROOT}/install/install-stack.sh" --php-versions=8.4,, --dry-run
   assert_output --partial "--php-versions"
 }
 
 @test "install-stack rejects --php-versions missing default" {
-  run -64 bash "${REPO_ROOT}/install/install-stack.sh" --php-versions=8.3,8.4 --dry-run
+  run -64 bash "${REPO_ROOT}/install/install-stack.sh" --php-versions=8.3,8.5 --dry-run
   assert_output --partial "must include the default PHP version"
 }
 

@@ -39,7 +39,7 @@ sudo bash install/install-stack.sh
 That's it. Roughly 10 to 15 minutes later you'll have:
 
 - Apache (mpm_event + HTTP/2)
-- PHP-FPM 8.2, 8.3, and 8.4 (one pool per version, side-by-side)
+- PHP-FPM 8.3 and 8.4 (one pool per version, side-by-side)
 - MariaDB
 - wp-cli
 - certbot (for Let's Encrypt HTTPS)
@@ -50,7 +50,7 @@ That's it. Roughly 10 to 15 minutes later you'll have:
 - unattended-upgrades
 - Hardened sshd, Apache, and php.ini
 
-The installer also creates a default site owner `litesoup` at `/home/litesoup/webapps/` with its own PHP-FPM pool on PHP 8.2.
+The installer also creates a default site owner `litesoup` at `/home/litesoup/webapps/` with its own PHP-FPM pool on PHP 8.4.
 
 ## Common flags
 
@@ -64,7 +64,7 @@ sudo bash install/install-stack.sh --help
 
 The flags you'll actually use:
 
-- `--php-versions=8.2,8.4` — install only specific PHP versions. Default is `8.2,8.3,8.4`. Allowed range is 8.0 through 8.5. The default version (8.2) must be in the set.
+- `--php-versions=8.4,8.5` — install only specific PHP versions. Default is `8.3,8.4`. Allowed: 8.3, 8.4 and 8.5. The default version (8.4) must be in the set.
 - `--redis-maxmemory=512mb` — override the Redis cap. Default is auto: under 2 GB RAM gets 128 MB, 2 to 8 GB gets 512 MB, 8 GB and up gets 2 GB.
 - `--skip-hardening` — skip stages 9 through 14 (firewall, fail2ban, auto-updates, sshd, Apache, php hardening). Use this on dev VMs or when something else manages security.
 - `--dry-run` — print what would happen without changing anything.
@@ -104,6 +104,16 @@ sudo bash install/migrate-php-repo.sh
 ```
 
 PHP versions, settings and extensions stay the same. PHP-FPM restarts while its packages are replaced, so sites can fail for a few seconds: pick a quiet hour. If packages.sury.org cannot replace every PHP package, the script puts the old repository back and installs nothing. That includes extensions such as ionCube that you enabled in a CloudPanel `php.ini`. The old source file stays in `/etc/apt/sources.list.d/` as `*.disabled`.
+
+## Sites on PHP 8.2 or older
+
+litesoup no longer installs PHP 8.2 or older, and new sites cannot use them. Existing sites on those versions keep running, and you can still change their pool tier, TLS mode and domain. To move one to 8.4:
+
+```bash
+sudo bash site/site-set-php.sh --name=APP --php=8.4
+```
+
+If PHP 8.4 is not installed yet, run `sudo bash install/install-stack.sh --php-versions=8.4` first. While PHP 8.2 or older is installed, the installer does not change the `php` command, because wp-cron uses it for every site. After moving the last site, switch it with `sudo update-alternatives --set php /usr/bin/php8.4`.
 
 ## Stage table
 
@@ -147,7 +157,7 @@ With `--skip-hardening`, stages 9 through 15 are skipped and the installer repor
 
 Everything is idempotent. Re-running `install-stack.sh` is safe — it detects existing state and only changes what's needed. You can run it again to:
 
-- Add a PHP version you skipped the first time (`--php-versions=8.2,8.3,8.4,8.5`)
+- Add a PHP version you skipped the first time (`--php-versions=8.3,8.4,8.5`)
 - Adjust Redis memory (`--redis-maxmemory=2gb`)
 - Re-apply hardening after upstream package updates
 - Recover from a partial install that bailed mid-stage

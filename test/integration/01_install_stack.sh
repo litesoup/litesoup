@@ -9,7 +9,7 @@ bash install/install-stack.sh
 
 echo "[chk] post-install assertions"
 systemctl is-active --quiet apache2
-systemctl is-active --quiet php8.2-fpm
+systemctl is-active --quiet php8.4-fpm
 systemctl is-active --quiet mariadb
 
 # Default vendor pool is disabled. Assert the security property generically
@@ -19,7 +19,7 @@ systemctl is-active --quiet mariadb
 # [global] settings file (not a pool); leave it.
 shopt -s nullglob
 active_vendor_pools=()
-for f in /etc/php/8.2/fpm/pool.d/*.conf; do
+for f in /etc/php/8.4/fpm/pool.d/*.conf; do
   base="${f##*/}"
   case "${base}" in litesoup-*|global.conf) continue ;; esac
   active_vendor_pools+=("${f}")
@@ -28,7 +28,7 @@ if [ "${#active_vendor_pools[@]}" -ne 0 ]; then
   echo "FAIL: vendor pool(s) still active: ${active_vendor_pools[*]}" >&2
   exit 1
 fi
-disabled_count=$(find /etc/php/8.2/fpm/pool.d -maxdepth 1 -type f -name '*.conf.disabled' | wc -l)
+disabled_count=$(find /etc/php/8.4/fpm/pool.d -maxdepth 1 -type f -name '*.conf.disabled' | wc -l)
 [ "${disabled_count}" -ge 1 ] \
   || { echo "FAIL: no .conf.disabled marker in pool.d/ (vendor pool was never disabled)" >&2; exit 1; }
 shopt -u nullglob
@@ -39,13 +39,13 @@ id litesoup >/dev/null
 [ -d /home/litesoup/webapps ]
 
 # Per-user pool socket present
-[ -S /run/php/litesoup-php8.2-fpm.sock ]
-[ -f /etc/php/8.2/fpm/pool.d/litesoup-php8.2.conf ]
+[ -S /run/php/litesoup-php8.4-fpm.sock ]
+[ -f /etc/php/8.4/fpm/pool.d/litesoup-php8.4.conf ]
 
 # Hardening assertions (from previous fixes)
-grep -q 'disable_functions' /etc/php/8.2/fpm/pool.d/litesoup-php8.2.conf
-grep -q 'expose_php\] = off' /etc/php/8.2/fpm/pool.d/litesoup-php8.2.conf
-if grep -E 'open_basedir.*[^a-z]/tmp/' /etc/php/8.2/fpm/pool.d/litesoup-php8.2.conf; then
+grep -q 'disable_functions' /etc/php/8.4/fpm/pool.d/litesoup-php8.4.conf
+grep -q 'expose_php\] = off' /etc/php/8.4/fpm/pool.d/litesoup-php8.4.conf
+if grep -E 'open_basedir.*[^a-z]/tmp/' /etc/php/8.4/fpm/pool.d/litesoup-php8.4.conf; then
   echo "FAIL: /tmp/ leaked into open_basedir" >&2
   exit 1
 fi

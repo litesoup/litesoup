@@ -8,7 +8,7 @@
 
 One bash script turns a fresh **Ubuntu 24.04** box into a production-ready WordPress host:
 
-- **Apache 2.4** + multi-version **PHP 8.0–8.5** + **MariaDB** + **wp-cli** + **certbot**
+- **Apache 2.4** + multi-version **PHP 8.3–8.5** + **MariaDB** + **wp-cli** + **certbot**
 - **Redis** + **Memcached** with safe loopback defaults
 - **ufw** + **fail2ban** + **unattended-upgrades** + per-service hardening (sshd / apache / php)
 - Each WordPress site runs as its own UNIX user with isolated PHP-FPM, never as `www-data`

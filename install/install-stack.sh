@@ -39,7 +39,7 @@ Usage: sudo bash install-stack.sh [options]
 
 Options:
   --php-versions=X.Y[,X.Y…]   PHP versions to install side-by-side
-                              (default: 8.2,8.3,8.4; allowed: 8.0–8.5)
+                              (default: 8.3,8.4; allowed: 8.3, 8.4, 8.5)
   --redis-maxmemory=SIZE      Override Redis maxmemory (e.g. 256mb, 1gb).
                               Default: auto from system RAM tier
                               (<2G→128mb, 2–8G→512mb, ≥8G→2gb).
@@ -58,7 +58,7 @@ Installs: Apache (mpm_event + http2), one PHP-FPM pool per requested version
           Redis credentials automatically (see docs/caching.md).
           Provisions the default site owner `litesoup` at
           /home/litesoup/webapps/ with a per-user pool at
-          PHP_VERSION_DEFAULT (8.2).
+          PHP_VERSION_DEFAULT (8.4).
 EOF
 }
 
@@ -169,7 +169,7 @@ main() {
     if [ "${saw_flag}" = "1" ]; then
       log_error "--php-versions: empty or malformed: '${php_versions_csv}'"; exit 64
     fi
-    php_versions=(8.2 8.3 8.4)
+    php_versions=(8.3 8.4)
   else
     if ! [[ "${php_versions_csv}" =~ ^[0-9]+\.[0-9]+(,[0-9]+\.[0-9]+)*$ ]]; then
       log_error "--php-versions: empty or malformed: '${php_versions_csv}'"; exit 64
