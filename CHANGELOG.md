@@ -13,7 +13,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   `backend = systemd` for every jail, so fail2ban ignored their `logpath` while
   still reporting them as loaded. They now set `backend = auto`. The `wp-login`
   jail also watches `access.log`, because fail2ban refuses to start when no file
-  matches `*-ssl-access.log` (a fresh box). Sites created after the install are
+  matches `*-ssl-access.log` (a fresh box), and bans through the distro default
+  (nftables): its hardcoded `iptables` action blocked nothing on
+  `--skip-hardening` installs, which have no iptables. Sites created after the install are
   now watched: `write_vhost` reloads fail2ban. A new integration test,
   `04_fail2ban.sh`, checks that each jail bans.
   **Existing servers:** run `sudo bash harden/harden-fail2ban.sh` from the new

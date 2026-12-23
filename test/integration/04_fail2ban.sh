@@ -25,8 +25,8 @@ watches wp-login       "${LOG_DIR}/${DOMAIN}-ssl-access.log"
 watches apache-badbots "${LOG_DIR}/${DOMAIN}-ssl-access.log"
 watches apache-auth    "${LOG_DIR}/${DOMAIN}-ssl-error.log"
 
-# The ban must reach the firewall. wp-login uses the iptables action, the other
-# jails the distro default (nftables).
+# The ban must reach the firewall: fail2ban lists an IP as banned even when its
+# ban command failed.
 in_firewall() {
   { iptables -S 2>/dev/null; nft list ruleset 2>/dev/null; } | grep -F "$1" >/dev/null
 }

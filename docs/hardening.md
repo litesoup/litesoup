@@ -86,7 +86,8 @@ To check that a jail really watches a file:
 sudo fail2ban-client get wp-login logpath
 ```
 
-fail2ban is reloaded only when a jail file actually changed.
+fail2ban is restarted only when a jail file actually changed. Active bans
+are kept.
 
 ### harden-unattended-upgrades.sh
 

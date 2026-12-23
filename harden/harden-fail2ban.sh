@@ -64,7 +64,7 @@ The apache-auth jail is skipped (with a warning) if /var/log/apache2/ is
 absent (Apache not installed).
 
 Idempotent: jail files are only rewritten when content differs; fail2ban is
-only reloaded when at least one file changed.
+only restarted when at least one file changed (active bans are kept).
 EOF
 }
 
@@ -199,6 +199,10 @@ EOF
     #     access.log is listed too because it always exists. With only the
     #     *-ssl-access.log glob, a fresh box (no TLS site yet) has no matching
     #     file and fail2ban refuses to start at all.
+    #
+    #     Ban through the distro default (nftables), not a hardcoded iptables
+    #     action: iptables only arrives with ufw, so on a --skip-hardening box
+    #     fail2ban would report the IP as banned while blocking nothing.
     local WP_LOGIN_FILTER="/etc/fail2ban/filter.d/litesoup-wp-login.conf"
     local wp_login_filter_content
     wp_login_filter_content="$(cat <<'EOF'
@@ -227,7 +231,7 @@ logpath = /var/log/apache2/access.log
 maxretry = 8
 findtime = 600
 bantime = 14400
-action = iptables-allports
+banaction = %(banaction_allports)s
 EOF
 )"
     write_jail_if_changed "${WP_LOGIN_JAIL}" "${wp_login_content}"$'\n'
@@ -239,7 +243,7 @@ EOF
   # 4. Enable + start fail2ban.
   #
   # Detect whether this call actually STARTED the service: if it did, the jails
-  # written above are already loaded and the step-5 reload is both redundant and
+  # written above are already loaded and the step-5 restart is both redundant and
   # racy (see below).
   local started_here=0
   if [ "${DRY_RUN}" != "1" ]; then
@@ -258,10 +262,15 @@ EOF
     run_or_dryrun systemctl enable --now fail2ban
   fi
 
-  # 5. Reload only if any managed file changed AND the service was already
+  # 5. Restart only if any managed file changed AND the service was already
   #    running before this call.
   #
-  # 🔴 Do NOT reload straight after `enable --now`: systemd starts fail2ban
+  # Restart, not reload: when a jail's ban action changes, a reload drops the old
+  # action without adding the new one ("No actions for jail wp-login"), and the
+  # jail then reports bans that block nothing. Active bans survive a restart --
+  # fail2ban restores them from its database.
+  #
+  # 🔴 Do NOT restart or reload straight after `enable --now`: systemd starts fail2ban
   # asynchronously, so the immediately-following `fail2ban-client reload` runs
   # before the server socket is up and dies with "ERROR Could not find server"
   # (exit 255). Uncaught under `set -e`, that aborted the whole install at stage
@@ -269,11 +278,11 @@ EOF
   # jail files. Observed deterministically in CI and on a fresh container
   # (2026-11).
   if [ "${changed}" = "1" ] && [ "${started_here}" = "0" ]; then
-    run_or_dryrun systemctl reload fail2ban
+    run_or_dryrun systemctl restart fail2ban
   elif [ "${changed}" = "1" ]; then
-    log_info "fail2ban: started with the new jails — reload not needed"
+    log_info "fail2ban: started with the new jails — restart not needed"
   else
-    log_info "fail2ban: no jail file changes — skipping reload"
+    log_info "fail2ban: no jail file changes — skipping restart"
   fi
 
   # 6. Smoke tests + final status (skipped in dry-run).
@@ -284,10 +293,11 @@ EOF
     return 0
   fi
 
-  # Give fail2ban a moment to register reloaded jails.
+  # Give fail2ban a moment to register its jails; wp-login is the last one.
   local _i
   for _i in $(seq 1 10); do
-    if fail2ban-client status sshd >/dev/null 2>&1; then
+    if fail2ban-client status sshd >/dev/null 2>&1 \
+        && { [ "${apache_skipped}" = "1" ] || fail2ban-client status wp-login >/dev/null 2>&1; }; then
       break
     fi
     sleep 1
