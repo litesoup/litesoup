@@ -70,6 +70,25 @@ existing_site_docroot() {
   grep -oE 'DocumentRoot[[:space:]]+\S+' "${vhost}" | head -1 | awk '{print $2}'
 }
 
+# refresh_fail2ban_logs [LOGFILE] -- make fail2ban watch a vhost's new log files.
+# fail2ban expands `logpath` globs only when it loads its config, so a site
+# created later stays unprotected until the next reload. Never fails the caller:
+# the site itself is already live.
+refresh_fail2ban_logs() {
+  local logfile="${1:-}"
+  systemctl is-active --quiet fail2ban 2>/dev/null || return 0
+  # Apache opens the log during its graceful reload, which returns early.
+  if [ -n "${logfile}" ]; then
+    local _i
+    for _i in $(seq 1 10); do
+      [ -e "${logfile}" ] && break
+      sleep 0.5
+    done
+  fi
+  systemctl reload fail2ban \
+    || log_warn "fail2ban: reload failed -- run 'systemctl reload fail2ban' so it watches ${DOMAIN}"
+}
+
 # write_vhost -- render /etc/apache2/sites-available/${DOMAIN}.conf from the
 # template. Substitutes __HTTP_REDIRECT__ and __HTTPS_BLOCK__ to empty strings
 # when TLS_MODE is none, populates them when TLS_MODE is letsencrypt or
@@ -196,4 +215,8 @@ VHOST_META
   chmod 644 "${vhost_meta_dir}/${DOMAIN}.conf"
 
   systemctl reload apache2
+
+  local access_log="/var/log/apache2/${DOMAIN}.access.log"
+  [ "${TLS_MODE}" = "none" ] || access_log="/var/log/apache2/${DOMAIN}-ssl-access.log"
+  refresh_fail2ban_logs "${access_log}"
 }

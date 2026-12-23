@@ -8,6 +8,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **The `wp-login`, `apache-auth` and `apache-badbots` jails never banned anyone
+  on Ubuntu 24.04.** The distro's `defaults-debian.conf` sets
+  `backend = systemd` for every jail, so fail2ban ignored their `logpath` while
+  still reporting them as loaded. They now set `backend = auto`. The `wp-login`
+  jail also watches `access.log`, because fail2ban refuses to start when no file
+  matches `*-ssl-access.log` (a fresh box), and bans through the distro default
+  (nftables): its hardcoded `iptables` action blocked nothing on
+  `--skip-hardening` installs, which have no iptables. Sites created after the install are
+  now watched: `write_vhost` reloads fail2ban. A new integration test,
+  `04_fail2ban.sh`, checks that each jail bans.
+  **Existing servers:** run `sudo bash harden/harden-fail2ban.sh` from the new
+  version. These jails start enforcing for the first time, so add trusted IPs to
+  `ignoreip` first. (`harden/harden-fail2ban.sh`, `site/_vhost_render.sh`)
+
 - **The CI integration harness swallowed every failure — jobs reported SUCCESS
   while their log said `=== FAILED in 01_install_stack.sh (exit 0) ===`.**
   `test/docker/run-integration.sh` captured the status as

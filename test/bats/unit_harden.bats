@@ -493,3 +493,15 @@ SH
   [ "${output}" = "555" ]
   rm -rf "${tmpdir}"
 }
+
+# --- harden-fail2ban.sh: jails that read log files ---
+
+@test "harden-fail2ban sets backend = auto on every jail with a logpath" {
+  # Ubuntu 24.04 defaults all jails to the systemd backend, which silently
+  # ignores logpath -- the jail loads but never bans.
+  local logpaths autos
+  logpaths="$(grep -c '^logpath = ' "${REPO_ROOT}/harden/harden-fail2ban.sh")"
+  autos="$(grep -B1 '^logpath = ' "${REPO_ROOT}/harden/harden-fail2ban.sh" | grep -c '^backend = auto$')"
+  [ "${logpaths}" -ge 3 ]
+  [ "${logpaths}" = "${autos}" ]
+}
