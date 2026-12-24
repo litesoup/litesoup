@@ -8,8 +8,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Documentation
 
-- **Guides corrected against the scripts:** stage numbers, required flags for
-  `site-create.sh` and `site-import.sh`, the default pool tier, links, and the
+- **Guides corrected against the scripts:** stage numbers, the required
+  `--name` flag of `site-create.sh`, the default pool tier, links, and the
   missing entries for 0.11.0 and the certificate renewal fix.
 
 ### Changed

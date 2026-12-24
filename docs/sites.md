@@ -85,16 +85,18 @@ When the script finishes it prints the install URL, e.g.
 ## Import an existing site
 
 Use `site-import.sh` when you have a WordPress site already running elsewhere
-and want to migrate it to this server. It needs the files in a git repo, a
-database dump and the old URL; all three are required.
+and want to migrate it to this server. The script accepts a git repo URL and/or
+a database dump file.
 
 ```bash
-sudo bash site/site-import.sh \
-  --name=example \
-  --domain=example.com \
-  --git-repo=git@github.com:org/repo.git \
-  --db-dump=./example.sql \
-  --old-url=https://old.example.com
+# Import from a git repo (WordPress files)
+sudo bash site/site-import.sh --name=example --domain=example.com --git-repo=git@github.com:org/repo.git
+
+# Import from a git repo + SQL dump
+sudo bash site/site-import.sh --name=example --domain=example.com --git-repo=git@github.com:org/repo.git --db-dump=./example.sql
+
+# Import a flat docroot (no git) from a local archive
+sudo bash site/site-import.sh --name=example --domain=example.com --archive=/path/to/site.tar.gz
 ```
 
 The script creates the system user, MariaDB database + user, PHP-FPM pool,
