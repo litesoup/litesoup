@@ -8,11 +8,11 @@ nav_order: 9
 
 A friendly look at where litesoup is today, where it's been, and where it's headed. No dates on future work — just direction.
 
-## Today (v0.7.1)
+## Today (v0.11.0)
 
 What works right now, on a fresh Ubuntu 24.04 or 26.04 host:
 
-- **One-line install.** `sudo bash install/install-stack.sh` turns a blank Ubuntu box into a working WordPress server in 14 stages.
+- **One-line install.** `sudo bash install/install-stack.sh` turns a blank Ubuntu box into a working WordPress server in 18 stages.
 - **Multi-version PHP.** Install any subset of PHP 8.3 through 8.5 side-by-side. Pick the version per site at creation time, or flip an existing site to a different version with `site-set-php`.
 - **Real HTTPS, automatically.** `site-create --tls=letsencrypt --email=you@example.com` provisions a Let's Encrypt cert via HTTP-01, wires up HTTP/2, modern ciphers, HSTS, and HTTP→HTTPS redirect. Auto-renews via `certbot.timer`. Self-signed mode for local/dev domains.
 - **Per-tier FPM pool sizing.** `--tier=small|medium|large` selects worker pool sizing (5/20/50 children). Retune any pool retroactively with `site-set-tier`.
@@ -20,7 +20,7 @@ What works right now, on a fresh Ubuntu 24.04 or 26.04 host:
 - **Security baseline.** UFW firewall, fail2ban (sshd + apache-auth jails), unattended-upgrades for security patches, plus per-service hardening for sshd, Apache, and PHP. Pass `--skip-hardening` if you manage security elsewhere.
 - **Read-only audits.** Four `audit/*` scripts check WP health, system metrics, WP plugin/theme CVEs (free WPVulnerability.net API), and live config drift vs RAM-tier recommendations.
 - **Site lifecycle.** Create sites with `site-create`, delete with `site-delete` (best-effort revokes the LE cert), flip TLS mode with `site-set-tls`, change PHP version with `site-set-php`, retune pools with `site-set-tier`.
-- **CI tested.** 121 bats unit tests plus three systemd-Docker integration scripts run on every PR. Acceptance-tested on a real DO Singapore VPS that genuinely can't reach launchpad — fallback to the CloudPanel mirror keeps installs working.
+- **CI tested.** Bats unit tests and systemd-Docker integration scripts run on every PR. Acceptance-tested on a real DO Singapore VPS that genuinely can't reach launchpad — fallback to the CloudPanel mirror keeps installs working.
 
 ## What's shipped
 
@@ -36,6 +36,13 @@ What works right now, on a fresh Ubuntu 24.04 or 26.04 host:
 | v0.6.0 | 2026-05-03 | First harden/* + audit/* packages (security baseline) |
 | v0.7.0 | 2026-05-03 | Per-service hardening (sshd, apache, php) |
 | v0.7.1 | 2026-05-03 | harden-ssh safer defaults (opt-in for password/root SSH) |
+| v0.9.0 | 2026-07-14 | Per-site backups, local and S3 |
+| v0.9.2 | 2026-07-15 | Landing page for the default vhost |
+| v0.10.0 | 2026-07-15 | `litesoup` SSH user, staggered backups |
+| v0.10.5 | 2026-07-21 | 6G firewall rules (`--waf`) |
+| v0.10.8 | 2026-08-03 | Site name separate from domain (`--name`, `site-set-domain`) |
+| v0.10.9–v0.10.12 | 2026-08-21 to 2026-09-01 | SSH lockout fixes on non-standard ports |
+| v0.11.0 | 2026-09-12 | System wp-cron per site, wp-login fail2ban jail |
 
 ## Up next
 
@@ -64,4 +71,4 @@ We get asked about these regularly. Here's why they're explicit non-goals:
 
 ---
 
-Have a feature you'd like to see? [Open an issue](https://github.com/codetot-web/litesoup/issues) — we read every one.
+Have a feature you'd like to see? [Open an issue](https://github.com/litesoup/litesoup/issues) — we read every one.

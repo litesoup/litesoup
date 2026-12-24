@@ -15,7 +15,7 @@ we use day to day so your first PR feels familiar.
 
 ```bash
 # Clone with submodules — bats-core lives in test/bats/bats-core
-git clone --recurse-submodules https://github.com/codetot-web/litesoup.git
+git clone --recurse-submodules https://github.com/litesoup/litesoup.git
 cd litesoup
 
 # Branch off main, naming it after the issue you're closing

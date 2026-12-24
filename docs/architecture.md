@@ -17,7 +17,7 @@ Each site owner is a real Linux user. Their home directory holds the docroot, pl
 ```
 /home/<user>/                  0711 <user>:<user>
 ├── webapps/
-│   └── <domain>/              0755 <user>:<user>
+│   └── <name>/                0755 <user>:<user>
 │       ├── wp-config.php
 │       └── (WP core)
 ├── .php_tmp/                  0700 — open_basedir-only tmp
@@ -75,13 +75,13 @@ The patterns that enforce this:
 
 The mental model: every script is a convergence step toward a desired state, never a one-shot setup recipe.
 
-## Stages 1–14: what install-stack does
+## Stages 1–18: what install-stack does
 
-`install-stack.sh` runs in 14 stages (8 with `--skip-hardening`). Order matters more than it looks.
+`install-stack.sh` runs in 18 stages. `--skip-hardening` skips the hardening stages (11–17) except fail2ban, and the log then counts to 11. Order matters more than it looks.
 
 | # | Stage | Why this order |
 |---|-------|----------------|
-| 1 | Apache (mpm_event + http2) | Everything else proxies to it, and stage 10 needs `/var/log/apache2/*error.log` to exist before fail2ban watches it. |
+| 1 | Apache (mpm_event + http2) | Everything else proxies to it, and stage 13 needs `/var/log/apache2/*error.log` to exist before fail2ban watches it. |
 | 2 | PHP-FPM (per requested version) | Each version installed from packages.sury.org; vendor default pool disabled so every site must use a per-user pool. |
 | 3 | Default site owner + per-user pool | Creates user `litesoup` with home, runtime dirs, and a pool at `PHP_VERSION_DEFAULT`. |
 | 4 | MariaDB | Random root password persisted to `/root/.litesoup-mariadb-root` (`0600`). |
@@ -89,20 +89,25 @@ The mental model: every script is a convergence step toward a desired state, nev
 | 6 | Certbot + LE auto-renewal timer | Pulled from Ubuntu archive, no PPA needed. |
 | 7 | Redis | RAM-tier-sized maxmemory: `<2G→128mb`, `2–8G→512mb`, `≥8G→2gb`. Override with `--redis-maxmemory=SIZE`. |
 | 8 | Memcached | UDP off (`-U 0`), loopback only (`-l 127.0.0.1`). |
-| 9 | harden-ssh | Disables Ubuntu's socket-activated SSH, switches to standalone sshd on the configured port, writes safe sshd defaults. Runs before the firewall (issue #75). |
-| 10 | harden-firewall (ufw) | Opens the sshd port + 80/443; deny everything else. |
-| 11 | harden-fail2ban | Watches Apache + sshd logs. Has to run after stage 1 so the log files exist. |
-| 12 | harden-unattended-upgrades | Security updates only. |
-| 13 | harden-apache | `ServerTokens Prod`, security headers, mod_status restricted to local. |
-| 14 | harden-php | Global php.ini hardening per installed version. |
-| 15 | harden-user | Provisions `litesoup` SSH user + sudo (only when `--ssh-key` passed). |
+| 9 | Composer | For PHP apps deployed from git. |
+| 10 | Node.js + npm | For sites that build assets on the server. |
+| 11 | harden-ssh | Disables Ubuntu's socket-activated SSH, switches to standalone sshd on the configured port, writes safe sshd defaults. Runs before the firewall (issue #75). |
+| 12 | harden-firewall (ufw) | Opens the sshd port + 80/443; deny everything else. |
+| 13 | harden-fail2ban | Watches Apache + sshd logs. Has to run after stage 1 so the log files exist. |
+| 14 | harden-unattended-upgrades | Security updates only. |
+| 15 | harden-apache | `ServerTokens Prod`, security headers, mod_status restricted to local. |
+| 16 | harden-php | Global php.ini hardening per installed version. |
+| 17 | harden-user | Provisions `litesoup` SSH user + sudo (only when `--ssh-key` passed). |
+| 18 | Backup scripts + notification | Runs with or without hardening. Logged as `stage 19/18`; nothing is scheduled until you run `backup-install.sh`. |
+
+Stage 17 also copies the scripts to `/usr/lib/litesoup` and installs the `litesoup` CLI.
 
 After hardening, install-stack runs `verify_ssh_access`: it confirms sshd
 is listening on the configured port, UFW allows it, and `ssh.socket` is
 disabled — aborting rather than declaring success if the operator is about
 to be locked out (issue #75).
 
-The "services first, lock down second" ordering is deliberate: every hardening stage depends on the thing it's hardening already being installed and configured. Reorder this and stage 10 fails because there are no Apache logs yet.
+The "services first, lock down second" ordering is deliberate: every hardening stage depends on the thing it's hardening already being installed and configured. Reorder this and stage 13 fails because there are no Apache logs yet.
 
 **SSH gotcha (v0.7.1):** the default SSH hardening no longer disables password auth or root login (v0.7.0 did, and locked an operator out of `sg10.codetot.org`). To opt back into the strict v0.7.0 posture, run `harden-ssh.sh --no-password-auth --no-root-login` explicitly. Always have an SSH key on the box before running install-stack — even with the gentler default, you don't want to find out the hard way that your bootstrap method was the only thing keeping you in.
 

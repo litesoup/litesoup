@@ -10,7 +10,7 @@ nav_order: 4
 once the LAMP stack is up. Each script is idempotent — re-runs detect
 "already configured" and skip the work. Each script also runs standalone,
 so you can re-apply or update one piece without touching the rest. Pass
-`--skip-hardening` to install-stack to skip all seven.
+`--skip-hardening` to install-stack to skip all of them except fail2ban.
 
 ## What runs by default
 
@@ -260,8 +260,8 @@ Use this when:
 - Security posture is managed by a config-management tool (Ansible,
   Puppet, Chef) and you want it to own these files.
 
-`--skip-hardening` skips all six stages, not just SSH. If you only want
+`--skip-hardening` skips every stage except fail2ban, not just SSH. If you only want
 to skip one (say, you have your own firewall but want fail2ban + the
 rest), let install-stack run everything and then revert that one
 script's changes — or run install-stack with `--skip-hardening` and
-invoke the five scripts you want directly.
+invoke the scripts you want directly.

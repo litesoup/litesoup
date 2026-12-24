@@ -75,6 +75,10 @@ sudo bash site/site-create.sh \
   --email=ops@example.com
 ```
 
+> **WP-Cron:** WordPress sites are created with `DISABLE_WP_CRON=true`. Only
+> sites owned by the default user `litesoup` get a system cron entry; with a
+> custom `--user`, add one yourself or scheduled posts and tasks will not run.
+
 When the script finishes it prints the install URL, e.g.
 `http://example.test/wp-admin/install.php`.
 
@@ -139,8 +143,8 @@ sudo bash site/site-set-tier.sh \
 | medium | 20       | dynamic         | normal production sites          |
 | large  | 50       | dynamic         | high-traffic production sites    |
 
-`small` is the default and the cheapest at idle (`ondemand` lets workers
-exit when no requests arrive). `medium` and `large` use `dynamic` so a
+`medium` is the default. `small` is the cheapest at idle (`ondemand` lets
+workers exit when no requests arrive). `medium` and `large` use `dynamic` so a
 warm pool of workers is always ready.
 
 Re-running with the current tier is a no-op.
@@ -207,7 +211,11 @@ sudo bash site/site-set-webhook.sh --name=myapp
 
 The script configures a webhook endpoint and creates a systemd service that
 runs `git pull` on the docroot when triggered. The webhook URL is printed
-after setup — add it to your Git provider (GitHub, GitLab, etc.).
+after setup — add it to your Git provider.
+
+> **GitHub:** the endpoint compares the secret as plain text, while GitHub sends
+> an HMAC signature, so GitHub requests are rejected with 403. GitLab sends the
+> secret itself and is not affected.
 
 ## Delete a site
 
