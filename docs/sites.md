@@ -307,8 +307,9 @@ A push to the tracked branch gets the answer 202, and then `git pull` and your
 sudo bash site/site-delete.sh --domain=example.com
 ```
 
-This removes the docroot, the Apache vhost, and revokes the
-Let's Encrypt cert (if any). It keeps the system user and the per-user
+This removes the docroot, the Apache vhost and the Git webhook, and revokes the
+Let's Encrypt cert (if any). If you opened a firewall port for the webhook, close
+it: `sudo ufw delete allow PORT/tcp`. It keeps the system user and the per-user
 FPM pool — other sites may still be using them.
 
 > **Heads up:** `site-delete.sh` does **not** drop the database by

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # site/site-delete.sh — remove a site created by site-create.sh.
-# Removes the docroot under /home/<user>/webapps/<domain>/ and the Apache vhost.
+# Removes the docroot under /home/<user>/webapps/<domain>/, the Apache vhost and
+# the Git webhook (if any).
 # Does NOT delete the system user or the per-user FPM pool (other sites may share them).
 # Usage:
 #   sudo bash site-delete.sh --domain=example.test [--user=NAME] [--purge-db] [--dry-run]
@@ -20,6 +21,8 @@ source "${REPO_ROOT}/install/lib/mariadb.sh"
 source "${REPO_ROOT}/install/lib/certbot.sh"
 # shellcheck source=./_vhost_render.sh
 source "${REPO_ROOT}/site/_vhost_render.sh"
+# shellcheck source=./_webhook.sh
+source "${REPO_ROOT}/site/_webhook.sh"
 
 DOMAIN=""
 SITE_NAME_ARG=""
@@ -86,6 +89,9 @@ main() {
     [ -n "${meta_docroot}" ] && docroot="${meta_docroot}"
   fi
   db="$(db_ident_for "${app_name}")"
+
+  # First, so that no push deploys into the folder while it is being deleted.
+  webhook_remove "${DOMAIN}"
 
   if [ -L "/etc/apache2/sites-enabled/${DOMAIN}.conf" ]; then
     run_or_dryrun a2dissite "${DOMAIN}.conf"

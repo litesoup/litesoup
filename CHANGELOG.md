@@ -65,6 +65,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   then run `site-set-tls.sh --domain=D` with the site's current TLS mode.
   (`site/site-set-domain.sh`, `site/_vhost_render.sh`)
 
+- **`site-delete.sh` removes the site's Git webhook.** Its config, with the secret,
+  its systemd units and its open port stayed behind. **Sites already deleted:** run
+  `site-set-webhook.sh --domain=D --remove`. (`site/site-delete.sh`,
+  `site/_webhook.sh`)
+
 - **The database login of Laravel and generic sites is saved**, in
   `/etc/litesoup/db/<database>.env` (root only), and kept on a re-run.
   `site-delete.sh --purge-db` removes it. (`site/site-create.sh`,

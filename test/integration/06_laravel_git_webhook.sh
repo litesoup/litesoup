@@ -218,6 +218,18 @@ bash site/site-delete.sh --name=waf --purge-db
 bash site/site-delete.sh --name=lapp --user=laravel --purge-db
 [ ! -e "${CREDS}" ] || fail "credentials left after --purge-db"
 [ ! -d "${APP}" ] || fail "app folder left after delete"
+
+# --- 5. Delete also removes the webhook --------------------------------------
+bash site/site-set-webhook.sh --name=gen --port=65201
+ss -ltn | grep -q ':65201 ' || hook_fail "webhook port not open"
+bash site/site-delete.sh --name=gen --purge-db --dry-run
+ss -ltn | grep -q ':65201 ' || fail "dry run closed the webhook port"
+[ -e /etc/litesoup/webhooks/generic2.test.conf ] || fail "dry run removed the webhook config"
 bash site/site-delete.sh --name=gen --purge-db
+if ss -ltn | grep -q ':65201 '; then fail "webhook port still open after site-delete"; fi
+if compgen -G '/etc/systemd/system/litesoup-webhook@generic2.test.*' >/dev/null \
+   || [ -e /etc/litesoup/webhooks/generic2.test.conf ]; then
+  fail "webhook files left after site-delete"
+fi
 
 echo "06_laravel_git_webhook: PASS"
