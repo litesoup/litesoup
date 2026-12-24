@@ -241,8 +241,9 @@ for u in client1 client2; do
 done
 # Both clients stay restricted: the second must not remove the first one's block.
 for u in client1 client2; do
-  sshd -T -C "user=${u},host=localhost,addr=127.0.0.1" | grep -qx 'forcecommand internal-sftp' \
-    || fail "${u} is not restricted to SFTP"
+  # Not through a pipe: grep -q stops reading early, which fails under pipefail.
+  out="$(sshd -T -C "user=${u},host=localhost,addr=127.0.0.1")"
+  grep -qx 'forcecommand internal-sftp' <<<"${out}" || fail "${u} is not restricted to SFTP"
   out="$(timeout 10 ssh -i /root/client-key -o StrictHostKeyChecking=no "${u}@localhost" echo shell 2>/dev/null || true)"
   [ "${out}" != "shell" ] || fail "${u} gets a shell"
 done
