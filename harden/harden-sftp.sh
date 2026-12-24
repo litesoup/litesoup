@@ -98,7 +98,8 @@ warn_unrestricted_users() {
   for dir in "${LITESOUP_HOME_ROOT:-/home}"/*/; do
     dir="${dir%/}"
     user="${dir##*/}"
-    [ -d "${dir}/webapps" ] && [ ! -f "$(user_conf "${user}")" ] || continue
+    [ -d "${dir}/webapps" ] || continue
+    [ ! -f "$(user_conf "${user}")" ] || continue
     id "${user}" >/dev/null 2>&1 || continue
     [ "$(stat -c '%U' "${dir}")" = "root" ] || continue
     [ "$(stat -c '%U' "${dir}/webapps")" = "${user}" ] || continue

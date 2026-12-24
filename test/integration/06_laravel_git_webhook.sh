@@ -234,6 +234,7 @@ fi
 
 # --- 6. Private repository over SSH, as docs/sites.md describes ---------------
 systemctl start ssh
+rm -f /run/nologin   # this container never finishes booting, which blocks SSH logins
 ssh-keygen -q -t ed25519 -N "" -f /root/client-key
 for u in client1 client2; do
   bash site/site-create-user.sh --name="${u}" --ssh-key="$(cat /root/client-key.pub)" --no-site
@@ -264,20 +265,19 @@ private_site
 # --- 7. A new Laravel project that stops half way is finished by a re-run -----
 new_project() { bash site/site-create.sh --name=newapp --domain=newapp.test --framework=laravel; }
 composer_path="$(command -v composer)"
-mv "${composer_path}" /root/composer.real
+mv "${composer_path}" "${composer_path}.real"   # same folder: it loads files relative to itself
 # Stops after the project files, before the packages.
 cat > "${composer_path}" <<'COMPOSER'
 <?php
 $args = array_slice($argv, 1);
 if ($args[0] === 'create-project') $args[] = '--no-install';
-passthru('php8.4 /root-composer ' . implode(' ', array_map('escapeshellarg', $args)), $rc);
+passthru('php8.4 ' . escapeshellarg($argv[0] . '.real') . ' ' . implode(' ', array_map('escapeshellarg', $args)), $rc);
 exit($args[0] === 'create-project' ? 1 : $rc);
 COMPOSER
 chmod 0755 "${composer_path}"
-install -m 0755 /root/composer.real /root-composer
 if new_project; then fail "site-create succeeded although composer failed"; fi
 [ -f /home/litesoup/webapps/newapp/artisan ] || fail "test setup: no project files"
-mv -f /root/composer.real "${composer_path}"
+mv -f "${composer_path}.real" "${composer_path}"
 new_project
 grep -qx 'DB_CONNECTION=mysql' /home/litesoup/webapps/newapp/.env || fail "no MariaDB login in .env"
 grep -q 'newapp.test' /etc/hosts || echo '127.0.0.1 newapp.test' >>/etc/hosts
