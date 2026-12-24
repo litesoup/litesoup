@@ -66,3 +66,24 @@ CONF
   assert [ ! -e "${CALLS}" ]
   assert [ ! -e "${LITESOUP_WEBHOOK_DIR}/new.test.conf" ]
 }
+
+@test "webhook_remove stops the socket before the service and removes every file" {
+  seed
+  run -0 webhook_remove old.test
+  run -0 cat "${CALLS}"
+  assert_output "disable --now litesoup-webhook@old.test.socket
+stop litesoup-webhook@old.test.service
+daemon-reload"
+  run -0 find "${LITESOUP_WEBHOOK_DIR}" "${LITESOUP_WEBHOOK_UNIT_DIR}" -type f
+  assert_output ""
+}
+
+@test "webhook_remove does nothing without a webhook and changes nothing in a dry run" {
+  run -0 webhook_remove old.test
+  assert_output ""
+  seed
+  DRY_RUN=1 run -0 webhook_remove old.test
+  assert_output --partial "[DRYRUN] systemctl disable --now litesoup-webhook@old.test.socket"
+  assert [ ! -e "${CALLS}" ]
+  assert [ -f "${LITESOUP_WEBHOOK_DIR}/old.test.conf" ]
+}
