@@ -201,9 +201,11 @@ code="$(curl -sS -A Firefox -o /dev/null -w '%{http_code}' http://waf3.test/vers
 [ "${code}" = "301" ] || fail "HTTP does not redirect to HTTPS: ${code}"
 /usr/local/bin/certbot certonly --webroot-path /home/litesoup/webapps/waf/public --domain waf3.test \
   || fail "firewall blocks the certificate renewal"
-for path in wp-admin wp-json; do   # exempt; 404 because this is not WordPress
-  code="$(curl -ksS -A Firefox -X PUT -o /dev/null -w '%{http_code}' "https://waf3.test/${path}/x?q=config")"
-  [ "${code}" = "404" ] || fail "/${path}/ is not exempt from the firewall: ${code}"
+put_code() { curl -ksS -A Firefox -X PUT -o /dev/null -w '%{http_code}' "https://waf3.test/$1/x?q=config"; }
+[ "$(put_code other)" = "403" ] || fail "firewall does not block PUT"
+for path in wp-admin wp-json; do   # exempt; 405 because Apache itself does not accept PUT
+  code="$(put_code "${path}")"
+  [ "${code}" = "405" ] || fail "/${path}/ is not exempt from the firewall: ${code}"
 done
 bash site/site-set-tls.sh --domain=waf3.test --tls=self-signed
 [ "$(waf_code https://waf3.test)" = "200 403" ] || fail "firewall lost after site-set-tls"
