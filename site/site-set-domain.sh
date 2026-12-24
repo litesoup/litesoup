@@ -7,6 +7,7 @@
 # Changes ONLY:
 #   - Apache vhost ServerName, log paths, TLS cert (re-issued for the new domain)
 #   - WordPress DB via `wp search-replace`
+#   - The 6G firewall file, if the site uses it
 #   - The Git webhook, if any: config and systemd units (same port and secret)
 # Does NOT touch filesystem directories, git remotes, backup paths, or log paths.
 #
@@ -155,6 +156,10 @@ resolve_site() {
   if [ "${TLS_MODE}" = "letsencrypt" ] && [ -z "${TLS_EMAIL}" ]; then
     log_error "${DOMAIN} uses Let's Encrypt: add --email=ADDR (or choose another --tls mode)"; exit 64
   fi
+  # write_vhost looks for the firewall under the new domain, so tell it here.
+  if [ -f "${WAF_DIR}/${DOMAIN}.conf" ]; then
+    WAF_ENABLED=1
+  fi
   # Never overwrite another site: the new vhost is deleted if anything fails.
   if [ "${NEW_DOMAIN}" = "${DOMAIN}" ] || _find_vhost "${NEW_DOMAIN}" >/dev/null; then
     log_error "${NEW_DOMAIN} is already used by a site on this server"; exit 1
@@ -168,7 +173,8 @@ rollback_new_vhost() {
   local rc=$?
   trap - EXIT
   a2dissite "${NEW_DOMAIN}.conf" >/dev/null 2>&1 || true
-  rm -f "/etc/apache2/sites-available/${NEW_DOMAIN}.conf" "${VHOST_META_DIR}/${NEW_DOMAIN}.conf"
+  rm -f "/etc/apache2/sites-available/${NEW_DOMAIN}.conf" "${VHOST_META_DIR}/${NEW_DOMAIN}.conf" \
+        "${WAF_DIR}/${NEW_DOMAIN}.conf"
   systemctl reload apache2 || true
   log_error "site-set-domain: domain not switched; the site still uses ${OLD_DOMAIN}"
   exit "${rc}"
@@ -206,7 +212,7 @@ main() {
     fi
     # Remove the old vhost config file (moved to the new name by write_vhost).
     rm -f "/etc/apache2/sites-available/${OLD_DOMAIN}.conf"
-    rm -f "${VHOST_META_DIR}/${OLD_DOMAIN}.conf"
+    rm -f "${VHOST_META_DIR}/${OLD_DOMAIN}.conf" "${WAF_DIR}/${OLD_DOMAIN}.conf"
     systemctl reload apache2
   fi
 

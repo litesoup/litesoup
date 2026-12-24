@@ -117,3 +117,23 @@ REVOKE: example.test"
     refute_output --partial "RM:"
   done
 }
+
+@test "site-set-domain keeps the 6G firewall on, also on the temporary HTTP vhost" {
+  write_step_stubs
+  export LITESOUP_WAF_DIR="${BATS_TEST_TMPDIR}/waf"
+  mkdir -p "${LITESOUP_WAF_DIR}"
+  echo 'write_vhost() { echo "VHOST: tls=${TLS_MODE} waf=${WAF_ENABLED:-0}"; }' >>"${STUBS_FILE}"
+
+  run -0 set_domain --new-domain=new.test --tls=letsencrypt --email=a@example.test
+  assert_line "VHOST: tls=none waf=0"
+
+  touch "${LITESOUP_WAF_DIR}/example.test.conf"
+  run -0 set_domain --new-domain=new.test --tls=letsencrypt --email=a@example.test
+  assert_line "VHOST: tls=none waf=1"
+  assert_line "VHOST: tls=letsencrypt waf=1"
+  assert_line --partial "${LITESOUP_WAF_DIR}/example.test.conf"
+
+  FAIL_CERT=1 run -1 set_domain --new-domain=new.test --tls=letsencrypt --email=a@example.test
+  assert_output --partial "${LITESOUP_WAF_DIR}/new.test.conf"
+  refute_output --partial "${LITESOUP_WAF_DIR}/example.test.conf"
+}

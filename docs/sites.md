@@ -237,7 +237,7 @@ certificate fails, nothing is switched: the old domain keeps working and you can
 run the command again. The new domain must not belong to another site on the
 server.
 
-A Git webhook moves to the new domain with the same port, secret, branch and
+The 6G firewall (`--waf`) stays on. A Git webhook moves to the new domain with the same port, secret, branch and
 post-deploy command. If the URL at your Git provider contains the server's IP,
 it stays the same; if it contains the old domain, update it.
 

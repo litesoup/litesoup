@@ -50,6 +50,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   **Affected sites:** run `site-set-webhook.sh --domain=OLD --remove`, then set the
   webhook up again. (`site/site-set-domain.sh`, `site/_webhook.sh`)
 
+- **`site-set-domain.sh` keeps the 6G firewall.** A site created with `--waf` lost
+  it without any message when its domain changed. **Affected sites:** copy
+  `templates/apache/waf-6g.conf` to `/etc/apache2/litesoup-waf.d/<domain>.conf`,
+  then run `site-set-tls.sh --domain=D` with the site's current TLS mode.
+  (`site/site-set-domain.sh`, `site/_vhost_render.sh`)
+
 - **The database login of Laravel and generic sites is saved**, in
   `/etc/litesoup/db/<database>.env` (root only), and kept on a re-run.
   `site-delete.sh --purge-db` removes it. (`site/site-create.sh`,
