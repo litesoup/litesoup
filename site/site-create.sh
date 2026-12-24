@@ -376,8 +376,27 @@ init_submodules() {
   fi
 }
 
+# trust_git_host -- save the SSH host key of a git@HOST:... repository for the site
+# user. Without it, git stops at "Host key verification failed", now and at every
+# later pull. Like answering "yes" at a first ssh login.
+trust_git_host() {
+  local host ssh_dir="/home/${SITE_USER}/.ssh" keys
+  [[ "${GIT_REPO}" =~ ^git@([^:/]+): ]] || return 0
+  host="${BASH_REMATCH[1]}"
+  ! sudo -H -u "${SITE_USER}" ssh-keygen -F "${host}" >/dev/null 2>&1 || return 0
+  keys="$(ssh-keyscan -T 10 "${host}" 2>/dev/null || true)"
+  if [ -z "${keys}" ]; then
+    log_warn "site-create: could not read the SSH host key of ${host}"
+    return 0
+  fi
+  # The home folder belongs to root when the user has an SFTP chroot.
+  [ -d "${ssh_dir}" ] || install -d -m 0700 -o "${SITE_USER}" -g "${SITE_USER}" "${ssh_dir}"
+  printf '%s\n' "${keys}" | sudo -H -u "${SITE_USER}" tee -a "${ssh_dir}/known_hosts" >/dev/null
+  log_info "site-create: saved the SSH host key of ${host} (first use)"
+}
+
 clone_repo() {
-  local branch_args=()
+  local branch_args=() clone_error
   [ -n "${GIT_BRANCH}" ] && branch_args=(--branch "${GIT_BRANCH}")
 
   if [ "${DRY_RUN}" = "1" ]; then
@@ -400,9 +419,13 @@ clone_repo() {
     # to prevent hanging indefinitely if the remote is unreachable.
     local clone_timeout=120
     log_info "site-create: cloning ${GIT_REPO} (timeout ${clone_timeout}s)..."
+    trust_git_host
     release_empty_public_dir
-    timeout "${clone_timeout}" sudo -H -u "${SITE_USER}" git clone \
-      --depth=1 ${branch_args[@]+"${branch_args[@]}"} "${GIT_REPO}" "${DOCROOT}" 2>/dev/null || {
+    # Only stderr goes into clone_error.
+    { clone_error="$(timeout "${clone_timeout}" sudo -H -u "${SITE_USER}" git clone \
+      --depth=1 ${branch_args[@]+"${branch_args[@]}"} "${GIT_REPO}" "${DOCROOT}" 2>&1 >&3)"; } 3>&1 || {
+      # A URL in the message may hold an access token.
+      printf '%s\n' "${clone_error}" | sed 's|://[^/@]*@|://***@|g' >&2
       log_error "site-create: git clone failed or timed out (${clone_timeout}s)"
       log_error "site-create: ${DOCROOT} exists but repo was not cloned"
       log_error "site-create: re-run with --git-repo after checking network or use a smaller repo"
@@ -490,7 +513,8 @@ inject_cache_constants() {
 # ── Laravel setup ──────────────────────────────────────────────────────────
 # Called when --framework=laravel. With --git-repo the code is already in place;
 # otherwise a new project is created. Then: dependencies, .env, app key, storage
-# link. Safe to re-run: an existing .env and APP_KEY are kept.
+# link. Safe to re-run: an existing .env and APP_KEY are kept, and a new project
+# whose setup stopped half way is finished.
 setup_laravel() {
   local app_dir="${DOCROOT}" env_file="${DOCROOT}/.env"
 
@@ -508,6 +532,8 @@ setup_laravel() {
 
   # Run composer and artisan with the site's PHP version, not the server default.
   local php="php${PHP_VERSION}" composer
+  # Exists from the start of create-project until .env has our settings.
+  local pending="${DB_CREDS_DIR}/${DB_NAME}.incomplete"
   composer="$(command -v composer)" \
     || { log_error "site-create: composer not found -- run install-stack.sh"; exit 1; }
 
@@ -521,18 +547,32 @@ setup_laravel() {
     sudo -H -u "${SITE_USER}" "${php}" "${composer}" install --no-interaction --no-dev \
       --working-dir="${app_dir}" \
       || { log_error "site-create: composer install failed"; exit 1; }
-  elif [ -f "${app_dir}/artisan" ]; then
-    log_info "site-create: artisan already present -- skipping composer create-project"
+    rm -f "${pending}"
   else
-    log_info "site-create: creating Laravel project via composer..."
-    release_empty_public_dir
-    sudo -H -u "${SITE_USER}" "${php}" "${composer}" create-project --no-interaction \
-      laravel/laravel "${app_dir}" \
-      || { log_error "site-create: composer create-project failed"; exit 1; }
-    # The new project points at SQLite, which the stack does not install.
-    create_laravel_env "${env_file}"
-    sudo -H -u "${SITE_USER}" "${php}" "${app_dir}/artisan" migrate --force \
-      || log_warn "site-create: artisan migrate failed -- run it again by hand"
+    if [ -f "${app_dir}/artisan" ]; then
+      log_info "site-create: artisan already present -- skipping composer create-project"
+      if [ ! -f "${app_dir}/vendor/autoload.php" ]; then
+        log_info "site-create: installing missing composer packages..."
+        sudo -H -u "${SITE_USER}" "${php}" "${composer}" install --no-interaction \
+          --working-dir="${app_dir}" \
+          || { log_error "site-create: composer install failed"; exit 1; }
+      fi
+    else
+      log_info "site-create: creating Laravel project via composer..."
+      release_empty_public_dir
+      install -d -m 0700 "${DB_CREDS_DIR}"
+      : > "${pending}"
+      sudo -H -u "${SITE_USER}" "${php}" "${composer}" create-project --no-interaction \
+        laravel/laravel "${app_dir}" \
+        || { log_error "site-create: composer create-project failed -- run the same command again"; exit 1; }
+    fi
+    if [ -f "${pending}" ]; then
+      # The new project points at SQLite, which the stack does not install.
+      create_laravel_env "${env_file}"
+      rm -f "${pending}"
+      sudo -H -u "${SITE_USER}" "${php}" "${app_dir}/artisan" migrate --force \
+        || log_warn "site-create: artisan migrate failed -- run it again by hand"
+    fi
   fi
 
   # key:generate replaces an existing key, which would make encrypted data unreadable.

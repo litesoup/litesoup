@@ -103,8 +103,7 @@ no `.env`, it is made from `.env.example` with the database login,
 and the storage link. It does not run your migrations: check `.env`, then use the
 `artisan migrate` command printed at the end.
 
-- For a private repository over SSH, create the user first with
-  `site-create-user.sh` and add its deploy key to your Git provider.
+- For a private repository, see [Private repositories](#private-repositories).
 - Without `--git-repo`, `--framework=laravel` starts a new Laravel project and
   runs its migrations.
 - `--framework=generic` clones the repository (if you pass one) and leaves the
@@ -113,6 +112,30 @@ and the storage link. It does not run your migrations: check `.env`, then use th
 Apache serves the `public/` folder for both. The database login is saved in
 `/etc/litesoup/db/<database>.env`, readable by root only. The end of the output
 shows the exact path.
+
+If the first run stops half way, for example because the network fails, run the
+same command again. It continues the setup.
+
+### Private repositories
+
+The site user needs an SSH key that your Git provider accepts. Create the user
+first. `--ssh-key` is your own public key, for SFTP access:
+
+```bash
+sudo bash site/site-create-user.sh --name=myapp --ssh-key="ssh-ed25519 AAAA..." --no-site
+```
+
+Then create a deploy key for that user and print its public part:
+
+```bash
+sudo -H -u myapp ssh-keygen -t ed25519 -N "" -f /home/myapp/.ssh/id_ed25519
+sudo cat /home/myapp/.ssh/id_ed25519.pub
+```
+
+Add the printed line to the repository as a read-only deploy key. Then run
+`site-create.sh` with `--user=myapp` and the SSH address, for example
+`--git-repo=git@github.com:org/myapp.git`. The script saves the host key of the Git
+server on first use, so later pulls and webhooks work too.
 
 ## Import an existing site
 
@@ -289,6 +312,7 @@ sudo bash site/site-set-webhook.sh --name=myapp
 The script prints the webhook URL and secret. Add both to your Git provider and
 choose push events. GitHub, Gitea and Forgejo sign each request with the secret;
 GitLab sends it as a token. Requests without a valid signature or token get 403.
+Requests over 10 MB are refused.
 
 Each site has its own port, so the repository can have any name. If the firewall
 is on, open that port: `sudo ufw allow PORT/tcp`.
