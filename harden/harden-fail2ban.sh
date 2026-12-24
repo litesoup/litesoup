@@ -160,6 +160,7 @@ EOF
 enabled = true
 port = http,https
 logpath = /var/log/apache2/*error.log
+backend = polling
 maxretry = 5
 bantime = 3600
 EOF
@@ -176,6 +177,7 @@ EOF
 enabled = true
 port = http,https
 logpath = /var/log/apache2/*access.log
+backend = polling
 maxretry = 1
 bantime = 604800
 findtime = 86400
@@ -192,16 +194,24 @@ EOF
     local wp_login_filter_content
     wp_login_filter_content="$(cat <<'EOF'
 # /etc/fail2ban/filter.d/litesoup-wp-login.conf — managed by litesoup harden-fail2ban.sh.
-# Matches any GET/POST to /wp-login.php in the Apache combined access log.
-# Catches wp-login brute-force even when it returns 200/302 (not just 401/403).
+# Matches POST to /wp-login.php only (GET = admin opening login page / expired
+# session) and ignores 302 (successful login) so a real admin editing the site
+# is never banned. Catches brute-force (200/302 responses).
 [Definition]
-failregex = ^<HOST> -.*"(?:GET|POST) /wp-login\.php
-ignoreregex =
+failregex = ^<HOST> -[^"]*"POST /wp-login\.php[^"]*"
+ignoreregex = ^<HOST> -[^"]*"POST /wp-login\.php[^"]*" 302 \d+
 EOF
 )"
     write_jail_if_changed "${WP_LOGIN_FILTER}" "${wp_login_filter_content}"$'\n'
 
     local WP_LOGIN_JAIL="${JAIL_DIR}/litesoup-wp-login.local"
+    # A logpath glob that matches no file makes fail2ban refuse to start the jail
+    # ("Have not found any log file"), so pick the glob that exists on this box:
+    # TLS sites log to *-ssl-access.log, HTTP-only boxes only have *access.log.
+    local wp_login_logpath="/var/log/apache2/*-ssl-access.log"
+    if ! compgen -G "/var/log/apache2/*-ssl-access.log" >/dev/null; then
+      wp_login_logpath="/var/log/apache2/*access.log"
+    fi
     local wp_login_content
     wp_login_content="$(cat <<'EOF'
 # /etc/fail2ban/jail.d/litesoup-wp-login.local — managed by litesoup harden-fail2ban.sh.
@@ -210,13 +220,15 @@ EOF
 enabled = true
 port = http,https
 filter = litesoup-wp-login
-logpath = /var/log/apache2/*-ssl-access.log
-maxretry = 8
+logpath = @@WP_LOGIN_LOGPATH@@
+maxretry = 20
 findtime = 600
 bantime = 14400
+backend = polling
 action = iptables-allports
 EOF
 )"
+    wp_login_content="${wp_login_content/@@WP_LOGIN_LOGPATH@@/${wp_login_logpath}}"
     write_jail_if_changed "${WP_LOGIN_JAIL}" "${wp_login_content}"$'\n'
   else
     apache_skipped=1
