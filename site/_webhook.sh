@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # site/_webhook.sh -- webhook files and systemd units shared by
-# site-set-webhook.sh and site-set-domain.sh. Not meant to be executed directly.
+# site-set-webhook.sh, site-set-domain.sh and site-delete.sh. Not meant to be executed directly.
 #
 # A webhook is keyed by domain: LITESOUP_WEBHOOK_DIR/<domain>.conf plus the
 # litesoup-webhook@<domain> socket and service units.
@@ -55,6 +55,25 @@ webhook_delete_files() {
   rm -f "${LITESOUP_WEBHOOK_DIR}/${domain}.conf" \
         "${WEBHOOK_UNIT_DIR}/litesoup-webhook@${domain}.service" \
         "${WEBHOOK_UNIT_DIR}/litesoup-webhook@${domain}.socket"
+}
+
+# webhook_remove DOMAIN -- stop a site's webhook, close its port and remove its
+# files. No-op when the site has no webhook.
+webhook_remove() {
+  local domain="${1:?domain required}" unit
+  unit="litesoup-webhook@${domain}"
+  if [ ! -f "${LITESOUP_WEBHOOK_DIR}/${domain}.conf" ] \
+     && [ ! -f "${WEBHOOK_UNIT_DIR}/${unit}.socket" ] \
+     && [ ! -f "${WEBHOOK_UNIT_DIR}/${unit}.service" ]; then
+    return 0
+  fi
+  # The socket first: it would start the service again.
+  run_or_dryrun systemctl disable --now "${unit}.socket" \
+    || log_warn "webhook: could not stop ${unit}.socket"
+  run_or_dryrun systemctl stop "${unit}.service" \
+    || log_warn "webhook: could not stop ${unit}.service"
+  run_or_dryrun webhook_delete_files "${domain}"
+  run_or_dryrun systemctl daemon-reload
 }
 
 # webhook_move OLD NEW -- move a site's webhook to its new domain, keeping the
