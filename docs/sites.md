@@ -181,6 +181,41 @@ warm pool of workers is always ready.
 
 Re-running with the current tier is a no-op.
 
+## 6G firewall
+
+Add `--waf` to `site-create.sh` to block common exploit scans, bad bots and spam
+referers in Apache, over HTTP and HTTPS:
+
+```bash
+sudo bash site/site-create.sh --name=myapp --domain=example.com --waf
+```
+
+Blocked requests get 403. `/wp-admin/` and `/wp-json/` are exempt. The rules also
+block these, so check them before you use `--waf` for an API or a Laravel app:
+
+- curl, wget, `python-requests` and other script clients
+- the methods PUT, PATCH and DELETE
+- query strings with words such as `config`, `system`, `exec` or `sleep`
+
+To add the firewall to an existing site, copy the rules, then apply them by running
+`site-set-tls.sh` with the site's current TLS mode (`--email` is needed for
+`letsencrypt`):
+
+```bash
+sudo mkdir -p /etc/apache2/litesoup-waf.d
+sudo cp templates/apache/waf-6g.conf /etc/apache2/litesoup-waf.d/example.com.conf
+sudo bash site/site-set-tls.sh --domain=example.com --tls=letsencrypt --email=admin@example.com
+```
+
+`--waf` sites created before HTTPS was covered need only the last command.
+
+To switch it off:
+
+```bash
+sudo rm /etc/apache2/litesoup-waf.d/example.com.conf
+sudo systemctl reload apache2
+```
+
 ## Add or change TLS
 
 If you created a site as HTTP-only and now want HTTPS, use

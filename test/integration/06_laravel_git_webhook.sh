@@ -173,29 +173,45 @@ if ss -ltn | grep -q ':65201 '; then fail "port still open after --remove"; fi
 
 # --- 3b. The 6G firewall stays on after a domain change ----------------------
 WAF=/etc/apache2/litesoup-waf.d
-# waf_code DOMAIN -> HTTP statuses of a normal request and of one to block. The
+# waf_code URL -> HTTP statuses of a normal request and of one to block. The
 # firewall blocks curl's own user agent, so use another one.
 waf_code() {
-  curl -sS -A Firefox -o /dev/null -w '%{http_code} ' "http://$1/version.txt"
-  curl -sS -A Firefox -o /dev/null -w '%{http_code}' "http://$1/version.txt?q=base64_encode"
+  curl -ksS -A Firefox -o /dev/null -w '%{http_code} ' "$1/version.txt"
+  curl -ksS -A Firefox -o /dev/null -w '%{http_code}' "$1/version.txt?q=base64_encode"
 }
 bash site/site-create.sh --name=waf --domain=waf.test --framework=generic \
   --git-repo=https://git.test/myapp.git --waf
-[ "$(waf_code waf.test)" = "200 403" ] || fail "firewall does not block on a new site"
+[ "$(waf_code http://waf.test)" = "200 403" ] || fail "firewall does not block on a new site"
 # A failed change must keep the firewall and leave nothing behind.
 if bash site/site-set-domain.sh --name=waf --new-domain=nodns.test \
     --tls=letsencrypt --email=admin@example.test; then
   fail "site-set-domain succeeded without a certificate"
 fi
-[ "$(waf_code waf.test)" = "200 403" ] || fail "firewall lost after a failed domain change"
+[ "$(waf_code http://waf.test)" = "200 403" ] || fail "firewall lost after a failed domain change"
 [ ! -e "${WAF}/nodns.test.conf" ] || fail "firewall file left after a failed domain change"
 bash site/site-set-domain.sh --name=waf --new-domain=waf2.test
-[ "$(waf_code waf2.test)" = "200 403" ] || fail "firewall lost after a domain change"
+[ "$(waf_code http://waf2.test)" = "200 403" ] || fail "firewall lost after a domain change"
 [ ! -e "${WAF}/waf.test.conf" ] || fail "firewall file of the old domain left"
 # Let's Encrypt gets through the firewall on the temporary HTTP vhost.
 bash site/site-set-domain.sh --name=waf --new-domain=waf3.test \
   --tls=letsencrypt --email=admin@example.test || fail "firewall blocks the certificate check"
-grep -q "${WAF}/waf3.test.conf" /etc/apache2/sites-available/waf3.test.conf || fail "firewall not in the new vhost"
+[ "$(waf_code https://waf3.test)" = "200 403" ] || fail "firewall does not block over HTTPS"
+# What must keep working on an HTTPS site with the firewall:
+code="$(curl -sS -A Firefox -o /dev/null -w '%{http_code}' http://waf3.test/version.txt)"
+[ "${code}" = "301" ] || fail "HTTP does not redirect to HTTPS: ${code}"
+/usr/local/bin/certbot certonly --webroot-path /home/litesoup/webapps/waf/public --domain waf3.test \
+  || fail "firewall blocks the certificate renewal"
+put_code() { curl -ksS -A Firefox -X PUT -o /dev/null -w '%{http_code}' "https://waf3.test/$1/x?q=config"; }
+[ "$(put_code other)" = "403" ] || fail "firewall does not block PUT"
+for path in wp-admin wp-json; do   # exempt; 405 because Apache itself does not accept PUT
+  code="$(put_code "${path}")"
+  [ "${code}" = "405" ] || fail "/${path}/ is not exempt from the firewall: ${code}"
+done
+bash site/site-set-tls.sh --domain=waf3.test --tls=self-signed
+[ "$(waf_code https://waf3.test)" = "200 403" ] || fail "firewall lost after site-set-tls"
+rm "${WAF}/waf3.test.conf"
+systemctl restart apache2
+[ "$(waf_code https://waf3.test)" = "200 200" ] || fail "firewall still on after its file was removed"
 bash site/site-delete.sh --name=waf --purge-db
 
 # --- 4. Delete removes the saved credentials with the database ---------------

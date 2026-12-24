@@ -50,6 +50,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   **Affected sites:** run `site-set-webhook.sh --domain=OLD --remove`, then set the
   webhook up again. (`site/site-set-domain.sh`, `site/_webhook.sh`)
 
+- **The 6G firewall (`--waf`) now works on HTTPS sites.** Its rules were only in the
+  HTTP vhost, so on a site with TLS they blocked nothing. **This can block requests
+  that worked before:** curl, wget and similar clients, the methods PUT, PATCH and
+  DELETE, and some words in the query string; `/wp-admin/` and `/wp-json/` are
+  exempt. New sites get it at once. An existing `--waf` site gets it the next time a
+  `site-*` script rewrites its vhost, for example `site-set-tls.sh` or
+  `site-set-php.sh`. To keep it off, delete
+  `/etc/apache2/litesoup-waf.d/<domain>.conf` first. (`site/_vhost_render.sh`)
+
 - **`site-set-domain.sh` keeps the 6G firewall.** A site created with `--waf` lost
   it without any message when its domain changed. **Affected sites:** copy
   `templates/apache/waf-6g.conf` to `/etc/apache2/litesoup-waf.d/<domain>.conf`,
