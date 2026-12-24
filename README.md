@@ -23,7 +23,7 @@ curl -fsSL https://raw.githubusercontent.com/litesoup/litesoup/main/install.sh |
 
 That's a working WordPress stack. ~10–15 min on a fresh box.
 
-Ubuntu 26.04 support is new and has only been tested in containers. To go from 24.04 to 26.04, [move the sites to a new server](https://docs.litesoup.com/install.html#moving-from-ubuntu-2404-to-2604); do not upgrade in place.
+Ubuntu 26.04 support is new and has only been tested in containers. To go from 24.04 to 26.04, [move the sites to a new server](docs/install.md#moving-from-ubuntu-2404-to-2604); do not upgrade in place.
 
 Once the stack is installed, create your first site:
 
