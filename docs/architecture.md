@@ -106,6 +106,19 @@ The "services first, lock down second" ordering is deliberate: every hardening s
 
 **SSH gotcha (v0.7.1):** the default SSH hardening no longer disables password auth or root login (v0.7.0 did, and locked an operator out of `sg10.codetot.org`). To opt back into the strict v0.7.0 posture, run `harden-ssh.sh --no-password-auth --no-root-login` explicitly. Always have an SSH key on the box before running install-stack — even with the gentler default, you don't want to find out the hard way that your bootstrap method was the only thing keeping you in.
 
+## Supported Ubuntu releases
+
+`SUPPORTED_UBUNTU_VERSIONS` in `install/lib/distro.sh` lists the releases the installer accepts: 24.04 and 26.04. `require_supported_ubuntu` reads `/etc/os-release` and stops on anything else.
+
+The scripts have no branches per release. What differs is handled where it occurs:
+
+- **PHP repository.** The suite is the codename from `/etc/os-release` (`noble` or `resolute`).
+- **Memcached.** The package also listens on `::1`, and Memcached exits if it cannot bind an address. `memcached_desired_conf` removes the packaged `-l` lines so it starts without IPv6.
+- **SSH port.** `sshd -T` fails while `/run/sshd` is missing, which is normal with socket-activated SSH until someone connects. `detect_ssh_port` then reads `sshd_config`.
+- **sudo.** 26.04 uses `sudo-rs`. The scripts only use `sudo -u USER` and `sudo -H -u USER`, which it supports.
+
+To add a release, extend the list, add it to the CI matrix, and check that packages.sury.org has its codename.
+
 ## Where PHP comes from
 
 Ubuntu ships one PHP version per release. To install PHP 8.3–8.5 side by side, litesoup uses [packages.sury.org](https://packages.sury.org/php/), Ondřej Surý's own repository. Up to v0.11.0 it used his Launchpad PPA; that PPA is now labelled deprecated and has had no builds since 2026-11-20.

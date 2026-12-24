@@ -80,20 +80,23 @@ When the script finishes it prints the install URL, e.g.
 
 ## Import an existing site
 
-Use `site-import.sh` when you have a WordPress site already running elsewhere
-and want to migrate it to this server. The script accepts a git repo URL and/or
-a database dump file.
+Use `site-import.sh` to move a WordPress site here when its files are in a Git
+repository. It also needs a database dump (`.sql` or `.sql.gz`) and the old URL.
 
 ```bash
-# Import from a git repo (WordPress files)
-sudo bash site/site-import.sh --name=example --domain=example.com --git-repo=git@github.com:org/repo.git
-
-# Import from a git repo + SQL dump
-sudo bash site/site-import.sh --name=example --domain=example.com --git-repo=git@github.com:org/repo.git --db-dump=./example.sql
-
-# Import a flat docroot (no git) from a local archive
-sudo bash site/site-import.sh --name=example --domain=example.com --archive=/path/to/site.tar.gz
+sudo bash site/site-import.sh --name=example --domain=example.com \
+  --git-repo=git@github.com:org/repo.git \
+  --db-dump=./example.sql.gz --old-url=https://old.example.com \
+  --table-prefix=wp_ --tls=letsencrypt --email=ops@example.com
 ```
+
+Pass `--table-prefix`. Without it the script guesses from the first table in the
+dump, and guesses wrong when that name has more than one underscore, such as
+WooCommerce's `wp_actionscheduler_actions`.
+
+If the files are not in Git, create the site and copy them: see
+[Moving from Ubuntu 24.04 to 26.04](install.md#moving-from-ubuntu-2404-to-2604).
+The same steps work between any two servers.
 
 The script creates the system user, MariaDB database + user, PHP-FPM pool,
 Apache vhost, and imports your content. Run `site-import.sh --help` for all
