@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # A Laravel site from Git in one command, its metadata after TLS / PHP / domain
-# changes, and a signed webhook push (#98).
+# changes, a domain change with Let's Encrypt, and a signed webhook push that
+# still works after a domain change (#98, #100).
 set -Eeuo pipefail
 cd /opt/litesoup
 
@@ -8,7 +9,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 meta() { sed -n "s/^$2=//p" "/etc/litesoup/vhost/$1.conf"; }
 
 systemctl is-active --quiet apache2 || bash install/install-stack.sh
-grep -q 'laravel.test' /etc/hosts || echo '127.0.0.1 laravel.test laravel2.test generic.test' >>/etc/hosts
+grep -q 'laravel.test' /etc/hosts || echo '127.0.0.1 laravel.test laravel2.test laravel3.test generic.test generic2.test' >>/etc/hosts
 
 # --- 1. Laravel from a real repository --------------------------------------
 APP=/home/laravel/webapps/lapp
@@ -45,8 +46,62 @@ bash site/site-set-tls.sh --name=lapp --tls=self-signed
 check_meta laravel.test site-set-tls
 bash site/site-set-php.sh --name=lapp --php=8.3
 check_meta laravel.test site-set-php
+bash site/site-set-php.sh --name=lapp --php=8.4   # Laravel's packages need 8.4
 bash site/site-set-domain.sh --name=lapp --new-domain=laravel2.test
 check_meta laravel2.test site-set-domain
+
+# Let's Encrypt cannot reach this container, so a stand-in certbot does the same
+# HTTP-01 check: put a token in the webroot and read it back through Apache.
+cat > /usr/local/bin/certbot <<'CERTBOT'
+#!/usr/bin/env bash
+set -eu
+cmd="$1"; shift
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --webroot-path) root="$2"; shift ;;
+    --domain|--cert-name) domain="$2"; shift ;;
+  esac
+  shift
+done
+live="/etc/letsencrypt/live/${domain}"
+case "${cmd}" in
+  delete) rm -f "${live}/privkey.pem" "${live}/fullchain.pem"; rmdir "${live}" ;;
+  certonly)
+    acme="${root}/.well-known/acme-challenge"
+    mkdir -p "${acme}"
+    echo "token-${domain}" > "${acme}/t"
+    got="$(curl -sS "http://${domain}/.well-known/acme-challenge/t" || true)"
+    rm -f "${acme}/t"
+    rmdir "${acme}" "${root}/.well-known"
+    [ "${got}" = "token-${domain}" ] || { echo "HTTP-01 check failed for ${domain}: ${got}" >&2; exit 1; }
+    mkdir -p "${live}"
+    openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=${domain}" \
+      -keyout "${live}/privkey.pem" -out "${live}/fullchain.pem" 2>/dev/null ;;
+esac
+CERTBOT
+chmod 0755 /usr/local/bin/certbot
+
+# https_code DOMAIN -> HTTP status of the home page over TLS
+https_code() { curl -ksS -o /dev/null -w '%{http_code}' --resolve "$1:443:127.0.0.1" "https://$1/" || true; }
+
+# nodns.test does not resolve, so its certificate fails: nothing may change.
+if bash site/site-set-domain.sh --name=lapp --new-domain=nodns.test \
+    --tls=letsencrypt --email=admin@example.test; then
+  fail "site-set-domain succeeded without a certificate"
+fi
+check_meta laravel2.test "failed certificate"
+[ "$(https_code laravel2.test)" = "200" ] || fail "old domain down after a failed certificate"
+for f in /etc/apache2/sites-{available,enabled}/nodns.test.conf /etc/litesoup/vhost/nodns.test.conf; do
+  if [ -e "${f}" ] || [ -L "${f}" ]; then fail "${f} left after a failed certificate"; fi
+done
+
+bash site/site-set-domain.sh --name=lapp --new-domain=laravel3.test \
+  --tls=letsencrypt --email=admin@example.test || fail "domain change with Let's Encrypt"
+check_meta laravel3.test "site-set-domain letsencrypt"
+[ "$(https_code laravel3.test)" = "200" ] || fail "new domain not served over TLS"
+grep -q '/etc/letsencrypt/live/laravel3.test/' /etc/apache2/sites-available/laravel3.test.conf \
+  || fail "vhost does not use the new certificate"
+[ ! -e /etc/apache2/sites-available/laravel2.test.conf ] || fail "old vhost left"
 
 # --- 3. Generic site + signed webhook ----------------------------------------
 # https://git.test/ is served from a local bare repository.
@@ -92,6 +147,25 @@ done
 [ -f "${GEN}/post-deploy.txt" ] || hook_fail "post-deploy did not run"
 grep -qx two "${GEN}/public/version.txt" || fail "push not deployed"
 [ "$(stat -c '%U' "${GEN}/public/version.txt")" = "litesoup" ] || fail "deployed file owner"
+
+# The webhook moves with the domain: same port, secret, branch and post-deploy.
+bash site/site-set-domain.sh --name=gen --new-domain=generic2.test
+rm -f "${GEN}/post-deploy.txt"
+commit three
+code="$(send hooksecret)"
+[ "${code}" = "202" ] || hook_fail "push after a domain change returned ${code}"
+for _ in $(seq 1 30); do
+  [ -f "${GEN}/post-deploy.txt" ] && break
+  sleep 1
+done
+[ -f "${GEN}/post-deploy.txt" ] || hook_fail "post-deploy did not run after a domain change"
+grep -qx three "${GEN}/public/version.txt" || hook_fail "push after a domain change not deployed"
+systemctl is-active --quiet litesoup-webhook@generic2.test.socket || hook_fail "webhook not moved"
+[ "$(stat -c '%U %a' /etc/litesoup/webhooks/generic2.test.conf)" = "root 600" ] || fail "webhook config mode"
+if compgen -G '/etc/systemd/system/litesoup-webhook@generic.test.*' >/dev/null \
+   || [ -e /etc/litesoup/webhooks/generic.test.conf ]; then
+  fail "webhook files of the old domain left"
+fi
 
 bash site/site-set-webhook.sh --name=gen --remove
 if ss -ltn | grep -q ':65201 '; then fail "port still open after --remove"; fi

@@ -36,6 +36,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   domain in six also got an invalid port. **Existing webhooks:** run
   `site-set-webhook.sh` again. (`site/site-set-webhook.sh`)
 
+- **`site-set-domain.sh --tls=letsencrypt` can get its certificate** (#100).
+  Apache did not serve the new domain yet, so the HTTP-01 check got a 404 from the
+  default site. The new domain is now served over HTTP first. If the certificate or
+  the Apache config fails, the new vhost is removed and the old domain keeps
+  working. A site already on Let's Encrypt now gets a clear error without
+  `--email`, and a domain that another site uses is refused instead of overwritten.
+  (`site/site-set-domain.sh`)
+
+- **`site-set-domain.sh` moves the Git webhook to the new domain** (#100), with the
+  same port, secret, branch and post-deploy command. Before, it stayed under the
+  old domain, where `site-set-webhook.sh --name` could not update or remove it.
+  **Affected sites:** run `site-set-webhook.sh --domain=OLD --remove`, then set the
+  webhook up again. (`site/site-set-domain.sh`, `site/_webhook.sh`)
+
 - **The database login of Laravel and generic sites is saved**, in
   `/etc/litesoup/db/<database>.env` (root only), and kept on a re-run.
   `site-delete.sh --purge-db` removes it. (`site/site-create.sh`,

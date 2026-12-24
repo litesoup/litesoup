@@ -27,9 +27,8 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 source "${REPO_ROOT}/install/lib/common.sh"
 # shellcheck source=./_vhost_render.sh
 source "${REPO_ROOT}/site/_vhost_render.sh"
-
-LITESOUP_WEBHOOK_DIR="/etc/litesoup/webhooks"
-WEBHOOK_LISTENER="/usr/lib/litesoup/site/webhook-listener.py"
+# shellcheck source=./_webhook.sh
+source "${REPO_ROOT}/site/_webhook.sh"
 
 DOMAIN=""
 SITE_NAME_ARG=""
@@ -360,35 +359,7 @@ PYEOF
 
   # 6. Install systemd units — socket + service
   if [ "${DRY_RUN}" != "1" ]; then
-    # Socket unit — systemd listens on the port and starts the service of the same
-    # name on the first request. Accept=no hands it the listening socket; with
-    # Accept=yes systemd would look for a differently named template unit.
-    cat > "/etc/systemd/system/${service_name}.socket" <<SOCKETEOF
-[Unit]
-Description=litesoup webhook socket for ${DOMAIN}
-
-[Socket]
-ListenStream=${PORT}
-Accept=no
-
-[Install]
-WantedBy=sockets.target
-SOCKETEOF
-
-    # Service unit — answers requests, exits when idle
-    cat > "/etc/systemd/system/${service_name}.service" <<SERVICEEOF
-[Unit]
-Description=litesoup webhook handler for ${DOMAIN}
-After=network-online.target
-
-[Service]
-Type=simple
-ExecStart=${WEBHOOK_LISTENER} ${DOMAIN}
-User=root
-# Timeout: some deploys (composer, npm) can be slow
-TimeoutStopSec=180
-SERVICEEOF
-
+    webhook_write_units "${DOMAIN}" "${PORT}"
     systemctl daemon-reload
     # Stop units from an earlier run first, or they keep the old settings.
     systemctl stop "${service_name}.socket" "${service_name}.service" 2>/dev/null || true
