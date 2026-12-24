@@ -10,7 +10,7 @@ Get a working WordPress stack on a fresh Ubuntu 24.04 or 26.04 server in about 1
 
 ## Requirements
 
-- **Ubuntu 24.04 LTS or 26.04 LTS.** The installer checks and refuses to run elsewhere. Support for 26.04 is new: it is tested in containers, not yet on a production server. Upgrading a litesoup server in place from 24.04 to 26.04 is not supported, because MariaDB moves from 10.11 to 11.8 and cannot go back. Set up a new 26.04 server and move the sites with `site/site-import.sh`.
+- **Ubuntu 24.04 LTS or 26.04 LTS.** The installer checks and refuses to run elsewhere. Support for 26.04 is new: it is tested in containers, not yet on a production server. Do not upgrade a litesoup server in place: see [Moving from Ubuntu 24.04 to 26.04](#moving-from-ubuntu-2404-to-2604).
 - **Root SSH access.** You'll run the script as `root` (or via `sudo`).
 - **A working SSH key on the host.** This only matters if you later pass `--no-password-auth` to `harden-ssh.sh`. The default install keeps password SSH on, so you won't lock yourself out — but adding a key now is still a good idea.
 - **1 GB RAM minimum.** 2 GB or more is more comfortable. The installer auto-tunes Redis based on what's available.
@@ -104,6 +104,49 @@ sudo bash install/migrate-php-repo.sh
 ```
 
 PHP versions, settings and extensions stay the same. PHP-FPM restarts while its packages are replaced, so sites can fail for a few seconds: pick a quiet hour. If packages.sury.org cannot replace every PHP package, the script puts the old repository back and installs nothing. That includes extensions such as ionCube that you enabled in a CloudPanel `php.ini`. The old source file stays in `/etc/apt/sources.list.d/` as `*.disabled`.
+
+## Moving from Ubuntu 24.04 to 26.04
+
+Upgrading a litesoup server in place (`do-release-upgrade`) is not supported: MariaDB moves from 10.11 to 11.8 and cannot go back. Install litesoup on a new 26.04 server, then move the sites one at a time. The old server keeps serving until you change DNS.
+
+What differs on 26.04:
+
+- PHP comes from the `resolute` suite of packages.sury.org, or of the CloudPanel mirror. The versions are the same: 8.3, 8.4 and 8.5. A site on 8.2 or older has to run on 8.3 or newer after the move, so test it first.
+- MariaDB is 11.8.
+- `sudo` is `sudo-rs`. The litesoup scripts work with it. Check your own `sudoers` rules, because `sudo-rs` does not support every option.
+
+These steps move a WordPress site named `myapp`, owned by `litesoup`. On the **old** server, export the database and note the table prefix:
+
+```bash
+WP=/home/litesoup/webapps/myapp
+sudo -H -u litesoup wp --path=$WP config get table_prefix
+sudo -H -u litesoup wp --path=$WP db export - | gzip > /root/myapp.sql.gz
+```
+
+On the **new** server, create an empty site with the same name and domain, then copy the files and the database. Use a self-signed certificate until DNS points here:
+
+```bash
+sudo bash site/site-create.sh --name=myapp --domain=example.com --php=8.4 --tls=self-signed
+
+WP=/home/litesoup/webapps/myapp
+rsync -a --exclude=/wp-config.php root@OLD_SERVER:$WP/ $WP/
+scp root@OLD_SERVER:/root/myapp.sql.gz /root/
+chown -R litesoup:litesoup $WP
+
+sudo -H -u litesoup wp --path=$WP config set table_prefix wp_ --type=variable
+gunzip -c /root/myapp.sql.gz | sudo -H -u litesoup wp --path=$WP db import -
+sudo -H -u litesoup wp --path=$WP cache flush
+```
+
+Replace `wp_` with the prefix from the old server. `wp-config.php` is not copied, because it holds the old database and Redis passwords: add any constants of your own to the new file by hand. Its login keys are new too, so users have to log in again.
+
+Test the site with a `hosts` file entry on your computer. Orders, comments and uploads made on the old server after the export are not copied, so for a busy site turn on maintenance mode there and repeat the copy just before you change DNS. When DNS points to the new server, get the real certificate:
+
+```bash
+sudo bash site/site-set-tls.sh --name=myapp --tls=letsencrypt --email=ops@example.com
+```
+
+If the whole site is in a Git repository, [`site-import.sh`](sites.md#import-an-existing-site) does this in one command.
 
 ## Sites on PHP 8.2 or older
 

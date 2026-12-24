@@ -27,7 +27,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 - **Ubuntu 26.04 LTS support.** The installer accepts 24.04 and 26.04, and CI
   runs the integration tests on both. In-place upgrades from 24.04 are not
-  supported: set up a new server and import the sites.
+  supported: set up a new server and move the sites, as described in
+  `docs/install.md`. Not yet tested on a real 26.04 server.
 - **`install/migrate-php-repo.sh` moves an existing server to packages.sury.org.**
   **Existing servers:** re-running the installer keeps the old repository, so run
   this script on each one. It has `--dry-run`, keeps PHP versions, settings
