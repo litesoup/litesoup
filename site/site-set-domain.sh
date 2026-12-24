@@ -105,29 +105,20 @@ parse_args() {
 # Resolve the site identity (SITE_USER, DOCROOT, DOMAIN, SITE_NAME) from either
 # --name or --domain, populating globals. Exits 1 if not found.
 resolve_site() {
-  local meta_file=""
   if [ -n "${SITE_NAME}" ]; then
     DOMAIN="$(resolve_name_to_domain "${SITE_NAME}" 2>/dev/null || true)"
     if [ -z "${DOMAIN}" ]; then
       log_error "site --name=${SITE_NAME} not found (no vhost metadata with SITE_NAME=${SITE_NAME})"
       exit 1
     fi
-    meta_file="/etc/litesoup/vhost/${DOMAIN}.conf"
-    DOCROOT="$(awk -F= -v k=DOCROOT '$1==k {print $2; exit}' "${meta_file}")"
-    : "${DOCROOT:?metadata ${meta_file} missing DOCROOT}"
   else
-    # --domain=OLD (backward compat). Derive SITE_NAME from the old vhost.
+    # --domain=OLD (backward compat).
     local vhost
     vhost="$(_find_vhost "${DOMAIN}" 2>/dev/null || true)"
     if [ -z "${vhost}" ]; then
       log_error "site ${DOMAIN} does not exist (no /etc/apache2/sites-available/${DOMAIN}.conf)"
       exit 1
     fi
-    meta_file="/etc/litesoup/vhost/${DOMAIN}.conf"
-    local stored_name
-    stored_name="$(awk -F= -v k=SITE_NAME '$1==k {print $2; exit}' "${meta_file}" 2>/dev/null || true)"
-    SITE_NAME="${stored_name:-${DOMAIN}}"
-    DOCROOT="$(existing_site_docroot "${DOMAIN}")"
   fi
 
   local owner
@@ -138,7 +129,7 @@ resolve_site() {
   fi
   SITE_USER="${owner}"
   PHP_VERSION="$(existing_site_php "${DOMAIN}")"
-  VHOST_DOCROOT="${DOCROOT}"
+  load_site_identity "${DOMAIN}"
 
   # Preserve TLS mode from the old vhost unless the operator overrode it.
   if [ -z "${TLS_MODE}" ]; then
@@ -167,7 +158,7 @@ main() {
   if [ "${DRY_RUN}" = "1" ]; then
     log_info "[DRYRUN] would re-issue TLS cert for ${NEW_DOMAIN} (tls=${TLS_MODE})"
   elif [ "${TLS_MODE}" = "letsencrypt" ]; then
-    certbot_obtain "${NEW_DOMAIN}" "${TLS_EMAIL}" "${DOCROOT}" \
+    certbot_obtain "${NEW_DOMAIN}" "${TLS_EMAIL}" "${VHOST_DOCROOT}" \
       || { log_error "site-set-domain: LE failed for ${NEW_DOMAIN}; domain not switched. Re-run with --tls=self-signed or fix DNS first."; exit 1; }
   elif [ "${TLS_MODE}" = "self-signed" ]; then
     certbot_self_signed "${NEW_DOMAIN}"
@@ -185,7 +176,7 @@ main() {
     fi
     # Remove the old vhost config file (moved to the new name by write_vhost).
     rm -f "/etc/apache2/sites-available/${old_domain}.conf"
-    rm -f "/etc/litesoup/vhost/${old_domain}.conf"
+    rm -f "${VHOST_META_DIR}/${old_domain}.conf"
     systemctl reload apache2
   fi
 

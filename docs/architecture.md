@@ -70,7 +70,7 @@ The patterns that enforce this:
 - **Service reloads, not restarts, when content changed.** `systemctl reload` preserves live connections — important for sshd (you're SSHed in right now), Apache (live HTTP requests), and PHP-FPM (in-flight pool workers).
 - **Marker files for managed sections.** Memcached's `/etc/memcached.conf` has a `# BEGIN litesoup` / `# END litesoup` block; everything else in the file is left alone, so an operator's hand-edits survive.
 - **Detect-and-no-op on tier changes.** `_php_pool_current_tier` parses `pm.max_children` from the existing pool conf and bails early if the tier hasn't changed, instead of rewriting the file and reloading FPM for nothing.
-- **Self-healing DB password reuse.** If `wp-config.php` already exists, `site-create.sh` parses its `DB_PASSWORD` and re-asserts it on MySQL via `ALTER USER`. A previous run that aborted between DB user creation and `wp-config` write doesn't leave the site stuck — the next run reconciles.
+- **Self-healing DB password reuse.** If `wp-config.php` already exists, `site-create.sh` parses its `DB_PASSWORD` and re-asserts it on MySQL via `ALTER USER`. A previous run that aborted between DB user creation and `wp-config` write doesn't leave the site stuck — the next run reconciles. Laravel and generic sites work the same way, with the app's `.env` or `/etc/litesoup/db/<database>.env`.
 - **`install -d -m 0700 -o user`** for directory creation. Sets ownership and mode atomically; safe to run on existing directories.
 
 The mental model: every script is a convergence step toward a desired state, never a one-shot setup recipe.

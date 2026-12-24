@@ -109,6 +109,7 @@ DROP USER IF EXISTS '${db}'@'localhost';
 FLUSH PRIVILEGES;
 SQL
     fi
+    run_or_dryrun rm -f "${DB_CREDS_DIR}/${db}.env"
   else
     log_warn "site-delete: kept database ${db} (use --purge-db to drop)"
   fi

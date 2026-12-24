@@ -82,6 +82,38 @@ sudo bash site/site-create.sh \
 When the script finishes it prints the install URL, e.g.
 `http://example.test/wp-admin/install.php`.
 
+### Laravel and other PHP apps
+
+Create a site from your Laravel repository in one command:
+
+```bash
+sudo bash site/site-create.sh \
+  --name=myapp \
+  --domain=example.com \
+  --user=myapp \
+  --framework=laravel \
+  --git-repo=https://github.com/org/myapp.git \
+  --tls=letsencrypt \
+  --email=admin@example.com
+```
+
+This clones the repository and runs `composer install --no-dev`. If the app has
+no `.env`, it is made from `.env.example` with the database login,
+`APP_ENV=production` and `APP_DEBUG=false`. The script then creates the app key
+and the storage link. It does not run your migrations: check `.env`, then use the
+`artisan migrate` command printed at the end.
+
+- For a private repository over SSH, create the user first with
+  `site-create-user.sh` and add its deploy key to your Git provider.
+- Without `--git-repo`, `--framework=laravel` starts a new Laravel project and
+  runs its migrations.
+- `--framework=generic` clones the repository (if you pass one) and leaves the
+  rest to you.
+
+Apache serves the `public/` folder for both. The database login is saved in
+`/etc/litesoup/db/<database>.env`, readable by root only. The end of the output
+shows the exact path.
+
 ## Import an existing site
 
 Use `site-import.sh` to move a WordPress site here when its files are in a Git
@@ -209,13 +241,20 @@ the latest code automatically.
 sudo bash site/site-set-webhook.sh --name=myapp
 ```
 
-The script configures a webhook endpoint and creates a systemd service that
-runs `git pull` on the docroot when triggered. The webhook URL is printed
-after setup — add it to your Git provider.
+The script prints the webhook URL and secret. Add both to your Git provider and
+choose push events. GitHub, Gitea and Forgejo sign each request with the secret;
+GitLab sends it as a token. Requests without a valid signature or token get 403.
 
-> **GitHub:** the endpoint compares the secret as plain text, while GitHub sends
-> an HMAC signature, so GitHub requests are rejected with 403. GitLab sends the
-> secret itself and is not affected.
+Each site has its own port, so the repository can have any name. If the firewall
+is on, open that port: `sudo ufw allow PORT/tcp`.
+
+A push to the tracked branch gets the answer 202, and then `git pull` and your
+`--post-deploy` command run as the site user. See the result with
+`journalctl -u litesoup-webhook@example.com`.
+
+> **Webhooks set up with 0.11.0 or older never worked.** Run `site-set-webhook.sh`
+> again for each site. Pass `--secret` to choose the secret, otherwise a new one
+> is made. The port may change, so update the URL at your Git provider too.
 
 ## Delete a site
 
@@ -245,6 +284,6 @@ sudo bash site/site-delete.sh --domain=clientco.com --user=clientco --purge-db
 
 Every `site-*` script is safe to re-run. Re-running `site-create.sh`
 against an existing site heals a half-installed site without rotating
-the WP cache salt or the DB password. Re-running `site-set-php.sh`,
+the WP cache salt, the Laravel app key or the DB password. Re-running `site-set-php.sh`,
 `site-set-tier.sh`, or `site-set-tls.sh` with the current value is a
 no-op. Use `--dry-run` on any script to see exactly what would change.
