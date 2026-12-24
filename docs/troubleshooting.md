@@ -9,7 +9,7 @@ nav_order: 7
 A collection of real things that have gone wrong, and how to fix them. Each
 section follows the same shape: **Symptom**, **Cause**, **Fix**. If you hit
 something that isn't here, open an issue at
-[codetot-web/litesoup](https://github.com/codetot-web/litesoup/issues) — most
+[litesoup/litesoup](https://github.com/litesoup/litesoup/issues) — most
 entries on this page started life as a bug report.
 
 ---
@@ -87,7 +87,7 @@ sudo systemctl reload ssh
 
 ## 4. `bash site-create.sh` errors with "WordPress files seem to already be present"
 
-**Symptom.** Re-running `site/site-create.sh --domain=example.com` against a
+**Symptom.** Re-running `site/site-create.sh --name=myapp --domain=example.com` against a
 domain that already exists fails partway through with a wp-cli message about
 WordPress files already being present in the docroot.
 
@@ -124,7 +124,7 @@ generated a **new** password and wrote it to `wp-config.php`. Mismatch =
 root). Re-run `site-create.sh` for the affected domain:
 
 ```bash
-sudo bash site/site-create.sh --domain=example.com
+sudo bash site/site-create.sh --name=myapp --domain=example.com
 ```
 
 v0.4.1+ both reuses the existing wp-config password AND emits an `ALTER USER`
@@ -234,6 +234,6 @@ sudo bash audit/audit-performance.sh --service=all
   release notes, so a search for your error message often turns up the
   version that fixed it.
 - Open a bug at
-  [codetot-web/litesoup/issues](https://github.com/codetot-web/litesoup/issues)
+  [litesoup/litesoup/issues](https://github.com/litesoup/litesoup/issues)
   with: your `cat VERSION`, distro (`lsb_release -a`), and the last ~50 lines
   of `install-stack.sh` output.

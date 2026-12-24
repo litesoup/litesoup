@@ -2,8 +2,8 @@
 
 > WordPress hosting on your own VPS. Sane defaults, no lock-in.
 
-[![CI](https://github.com/codetot-web/litesoup/actions/workflows/ci.yml/badge.svg)](https://github.com/codetot-web/litesoup/actions/workflows/ci.yml)
-[![Latest Release](https://img.shields.io/github/v/release/codetot-web/litesoup)](https://github.com/codetot-web/litesoup/releases/latest)
+[![CI](https://github.com/litesoup/litesoup/actions/workflows/ci.yml/badge.svg)](https://github.com/litesoup/litesoup/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/litesoup/litesoup)](https://github.com/litesoup/litesoup/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 One bash script turns a fresh **Ubuntu 24.04 or 26.04** box into a production-ready WordPress host:
@@ -11,7 +11,7 @@ One bash script turns a fresh **Ubuntu 24.04 or 26.04** box into a production-re
 - **Apache 2.4** + multi-version **PHP 8.3–8.5** + **MariaDB** + **wp-cli** + **certbot**
 - **Redis** + **Memcached** with safe loopback defaults
 - **ufw** + **fail2ban** + **unattended-upgrades** + per-service hardening (sshd / apache / php)
-- Each WordPress site runs as its own UNIX user with isolated PHP-FPM, never as `www-data`
+- PHP-FPM runs as the site owner, never as `www-data`; pass `--user` to give a site or client its own UNIX user and pool
 
 Built for agencies hosting 5–50 client sites per box who don't want runcloud lock-in or Docker complexity.
 
@@ -29,7 +29,7 @@ Once the stack is installed, create your first site:
 # Clone the repo (needed for site scripts which source local lib files)
 git clone https://github.com/litesoup/litesoup.git
 cd litesoup
-sudo bash site/site-create.sh --domain=example.com --tls=letsencrypt --email=ops@example.com
+sudo bash site/site-create.sh --name=myapp --domain=example.com --tls=letsencrypt --email=ops@example.com
 ```
 
 Prefer to run the full stack install from a local clone instead?
@@ -56,24 +56,25 @@ The mirror has the same PHP versions, with `redis`, `imagick` and `memcached` bu
 
 ## Documentation
 
-Full docs at **[docs.litesoup.com](https://docs.litesoup.com)**.
+Full docs at **[litesoup.com/docs](https://litesoup.com/docs)**, or in [`docs/`](docs/index.md) in this repo.
 
 Quick links:
 
-- [Install](https://docs.litesoup.com/install.html) — full guide, requirements, all flags
-- [Sites](https://docs.litesoup.com/sites.html) — `site-create`, `site-set-php`, `site-set-tier`, `site-set-tls`
-- [Hardening](https://docs.litesoup.com/hardening.html) — what's locked down + opt-in stricter posture
-- [Caching](https://docs.litesoup.com/caching.html) — Redis / Memcached + recommended WP plugins
-- [Audit](https://docs.litesoup.com/audit.html) — read-only check scripts
-- [Troubleshooting](https://docs.litesoup.com/troubleshooting.html) — common issues + fixes
-- [Architecture](https://docs.litesoup.com/architecture.html) — how it's built, why bare-metal apt over Docker
-- [Roadmap](https://docs.litesoup.com/roadmap.html) — what's done + what's next
-- [Contributing](https://docs.litesoup.com/contributing.html) — dev setup + multi-agent dispatch pattern
+- [Install](docs/install.md) — full guide, requirements, all flags
+- [Sites](docs/sites.md) — `site-create`, `site-set-php`, `site-set-tier`, `site-set-tls`
+- [Hardening](docs/hardening.md) — what's locked down + opt-in stricter posture
+- [Caching](docs/caching.md) — Redis / Memcached + recommended WP plugins
+- [Backup](docs/backup.md) — per-site backups, S3 storage, schedule, restore
+- [Audit](docs/audit.md) — read-only check scripts
+- [Troubleshooting](docs/troubleshooting.md) — common issues + fixes
+- [Architecture](docs/architecture.md) — how it's built, why bare-metal apt over Docker
+- [Roadmap](docs/roadmap.md) — what's done + what's next
+- [Contributing](docs/contributing.md) — dev setup + multi-agent dispatch pattern
 
 ## Get help
 
-- Bug or feature request: [open an issue](https://github.com/codetot-web/litesoup/issues/new)
-- Questions: [GitHub Discussions](https://github.com/codetot-web/litesoup/discussions)
+- Bug or feature request: [open an issue](https://github.com/litesoup/litesoup/issues/new)
+- Questions: [GitHub Discussions](https://github.com/litesoup/litesoup/discussions)
 
 ## License
 

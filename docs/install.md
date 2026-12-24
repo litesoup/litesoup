@@ -31,7 +31,7 @@ curl -fsSL ... | sudo LITESOUP_PPA_FORCE_MIRROR=cloudpanel bash
 **Or from a local clone** (inspect the code first):
 
 ```bash
-git clone https://github.com/codetot-web/litesoup.git
+git clone https://github.com/litesoup/litesoup.git
 cd litesoup
 sudo bash install/install-stack.sh
 ```
@@ -66,7 +66,7 @@ The flags you'll actually use:
 
 - `--php-versions=8.4,8.5` — install only specific PHP versions. Default is `8.3,8.4`. Allowed: 8.3, 8.4 and 8.5. The default version (8.4) must be in the set.
 - `--redis-maxmemory=512mb` — override the Redis cap. Default is auto: under 2 GB RAM gets 128 MB, 2 to 8 GB gets 512 MB, 8 GB and up gets 2 GB.
-- `--skip-hardening` — skip stages 9 through 14 (firewall, fail2ban, auto-updates, sshd, Apache, php hardening). Use this on dev VMs or when something else manages security.
+- `--skip-hardening` — skip the hardening stages except fail2ban (sshd, firewall, auto-updates, Apache, php.ini, `litesoup` SSH user). Use this on dev VMs or when something else manages security.
 - `--dry-run` — print what would happen without changing anything.
 - `--help` — show the full usage.
 
@@ -117,36 +117,39 @@ If PHP 8.4 is not installed yet, run `sudo bash install/install-stack.sh --php-v
 
 ## Stage table
 
-The installer runs in stages. You'll see `stage N/15:` in the log as it goes.
+The installer runs in stages. You'll see `stage N/18:` in the log as it goes.
 
-| Stage | What it does                                       |
-|-------|----------------------------------------------------|
-| 1     | apache (mpm_event + http2)                         |
-| 2     | php-fpm (one pool per requested version)           |
-| 3     | default site user `litesoup` + per-user FPM pool   |
-| 4     | mariadb                                            |
-| 5     | wp-cli                                             |
-| 6     | certbot (Let's Encrypt + auto-renewal)             |
-| 7     | redis (localhost, requirepass, RAM-tiered)         |
-| 8     | memcached (localhost, UDP off)                     |
-| 9     | sshd hardening (disable ssh.socket, standalone sshd on configured port) |
-| 10    | ufw firewall                                       |
-| 11    | fail2ban                                           |
-| 12    | unattended-upgrades                                |
-| 13    | Apache hardening                                   |
-| 14    | php.ini hardening (per version)                    |
-| 15    | litesoup SSH user + sudo (only with `--ssh-key`)   |
+| Stage | What it does |
+|-------|--------------|
+| 1 | apache (mpm_event + http2) |
+| 2 | php-fpm (one pool per requested version) |
+| 3 | default site user `litesoup` + per-user FPM pool |
+| 4 | mariadb |
+| 5 | wp-cli |
+| 6 | certbot (Let's Encrypt + auto-renewal) |
+| 7 | redis (localhost, requirepass, RAM-tiered) |
+| 8 | memcached (localhost, UDP off) |
+| 9 | composer |
+| 10 | node.js + npm |
+| 11 | sshd hardening (mask ssh.socket, standalone sshd on configured port) |
+| 12 | ufw firewall |
+| 13 | fail2ban |
+| 14 | unattended-upgrades |
+| 15 | Apache hardening |
+| 16 | php.ini hardening (per version) |
+| 17 | litesoup SSH user + sudo (only with `--ssh-key`), scripts in `/usr/lib/litesoup`, `litesoup` CLI |
+| 18 | backup scripts + notification (logged as `stage 19/18`) |
 
 After the hardening stages, install-stack runs a **post-install SSH access
 check** (`verify_ssh_access`) that confirms sshd is listening on the
 configured port, UFW allows it, and `ssh.socket` is disabled — aborting
 rather than declaring success if the operator is about to be locked out.
-This is why sshd hardening (stage 9) runs **before** the firewall (stage
-10): on Ubuntu, socket-activated SSH binds the default port
+This is why sshd hardening (stage 11) runs **before** the firewall (stage
+12): on Ubuntu, socket-activated SSH binds the default port
 regardless of the `Port` directive, so the firewall must open the port
 standalone sshd actually listens on.
 
-With `--skip-hardening`, stages 9 through 15 are skipped and the installer reports 8 stages total instead of 15.
+With `--skip-hardening`, the total in the log is 11 instead of 18. SSH, the firewall, automatic updates, Apache and php.ini are left alone and the `litesoup` SSH user is not set up. fail2ban, the scripts, the CLI and the backup stage still run.
 
 ## After install
 
@@ -162,4 +165,4 @@ Everything is idempotent. Re-running `install-stack.sh` is safe — it detects e
 - Re-apply hardening after upstream package updates
 - Recover from a partial install that bailed mid-stage
 
-One caveat: re-running stage 12 (`harden-ssh`) under v0.7.1 rewrites `/etc/ssh/sshd_config.d/52-litesoup-harden.conf` with the gentler default. If you previously enabled `--no-password-auth` or `--no-root-login`, you need to pass those flags again — otherwise password and root SSH come back on. See the v0.7.1 notes in the CHANGELOG for the full story.
+One caveat: re-running stage 11 (`harden-ssh`) rewrites `/etc/ssh/sshd_config.d/52-litesoup-harden.conf` with the gentler default. If you previously enabled `--no-password-auth` or `--no-root-login`, you need to pass those flags again — otherwise password and root SSH come back on. See the v0.7.1 notes in the CHANGELOG for the full story.

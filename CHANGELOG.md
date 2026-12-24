@@ -6,6 +6,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Documentation
+
+- **Guides corrected against the scripts:** stage numbers, required flags for
+  `site-create.sh` and `site-import.sh`, the default pool tier, links, and the
+  missing entries for 0.11.0 and the certificate renewal fix.
+
 ### Changed
 
 - **PHP 8.4 is the new default, and PHP 8.0, 8.1 and 8.2 can no longer be
@@ -34,6 +40,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   and extensions, and restarts PHP-FPM.
 
 ### Fixed
+
+- **Let's Encrypt renewals could fail without any warning.** Vhosts now answer for
+  `www.<domain>`, and the saved webroot is updated when a site gets a new docroot
+  while its certificate is still valid.
+  (`install/lib/certbot.sh`, `site/_vhost_render.sh`, `templates/apache/vhost.conf.tmpl`)
 
 - **Memcached did not start on servers without IPv6**, because the package also
   listens on `::1`. It now listens on 127.0.0.1 only.
@@ -143,6 +154,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   this, proxied sites log the CF edge IP instead of the real visitor — so fail2ban can't
   ban real attackers and analytics/WP see CF IPs. Idempotent; re-running refreshes ranges.
   (`install/lib/apache.sh`)
+
+## [0.11.0] - 2026-09-12
+
+### Added
+
+- **`wp-login` fail2ban jail.** Watches the access logs for `/wp-login.php`
+  requests: 8 in 10 minutes bans for 4 hours. fail2ban is now installed even with
+  `--skip-hardening`. (`harden/harden-fail2ban.sh`, `install/install-stack.sh`)
+- **System cron for WordPress.** `site-create.sh` sets `DISABLE_WP_CRON=true` and
+  adds a staggered cron entry for sites owned by the default `litesoup` user.
+  Sites with a custom `--user` need their own entry.
+  (`site/site-create.sh`, `install/wp-cron-runner.sh`)
 
 ## [0.10.14] - 2026-09-07
 
