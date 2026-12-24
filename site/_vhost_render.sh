@@ -5,10 +5,14 @@
 # write_vhost expects these vars in scope:
 #   DOMAIN, DOCROOT, VHOST_DOCROOT, SITE_USER, PHP_VERSION, TLS_MODE, REPO_ROOT, DRY_RUN
 #   SITE_NAME (optional; defaults to DOMAIN for backward compat -- the stable app slug)
+#   For an existing site, load_site_identity sets SITE_NAME, DOCROOT and VHOST_DOCROOT.
 #   WAF_ENABLED (optional: set to 1 to enable 6G firewall rules for this site)
 
 [ -n "${LITESOUP_VHOST_RENDER_SH:-}" ] && return 0
 LITESOUP_VHOST_RENDER_SH=1
+
+# Per-site metadata, one <domain>.conf each. Overridable for bats.
+VHOST_META_DIR="${LITESOUP_VHOST_META_DIR:-/etc/litesoup/vhost}"
 
 # Locate a site's Apache vhost config file. Checks sites-available/ first
 # (canonical Apache convention — used by write_vhost + a2ensite), then falls
@@ -40,7 +44,7 @@ existing_site_owner() {
 # SITE_NAME=DOMAIN, so a lookup by --domain works identically to --name=DOMAIN.
 # Echoes the domain; returns 1 if no site has that name.
 resolve_name_to_domain() {
-  local want="${1:?name required}" dir="/etc/litesoup/vhost" f d stored
+  local want="${1:?name required}" dir="${VHOST_META_DIR}" f d stored
   [ -d "${dir}" ] || return 1
   for f in "${dir}"/*.conf; do
     [ -e "${f}" ] || continue
@@ -68,6 +72,32 @@ existing_site_docroot() {
   local vhost
   vhost="$(_find_vhost "${1:?domain required}")" || return 1
   grep -oE 'DocumentRoot[[:space:]]+\S+' "${vhost}" | head -1 | awk '{print $2}'
+}
+
+# load_site_identity DOMAIN -- set SITE_NAME, DOCROOT and VHOST_DOCROOT for an
+# existing site. Call it before write_vhost, which saves SITE_NAME and DOCROOT
+# back to the metadata: the vhost alone only knows VHOST_DOCROOT, and for
+# Laravel/generic sites that is DOCROOT/public.
+# Also repairs metadata that older versions overwrote with SITE_NAME=<domain>
+# and DOCROOT=.../public, and works for sites without metadata.
+load_site_identity() {
+  local domain="${1:?domain required}"
+  local meta="${VHOST_META_DIR}/${domain}.conf"
+  VHOST_DOCROOT="$(existing_site_docroot "${domain}")"
+  DOCROOT="$(awk -F= '$1=="DOCROOT" {print $2; exit}' "${meta}" 2>/dev/null || true)"
+  SITE_NAME="$(awk -F= '$1=="SITE_NAME" {print $2; exit}' "${meta}" 2>/dev/null || true)"
+  [ -n "${DOCROOT}" ] || DOCROOT="${VHOST_DOCROOT}"
+  if [[ "${DOCROOT}" =~ ^(/home/[^/]+/webapps/[^/]+)/public$ ]]; then
+    DOCROOT="${BASH_REMATCH[1]}"
+  fi
+  # The app folder is named after the site. For sites older than --name that is
+  # the domain, so this changes nothing for them.
+  if [ -z "${SITE_NAME}" ] || [ "${SITE_NAME}" = "${domain}" ]; then
+    case "${DOCROOT}" in
+      /home/*/webapps/*) SITE_NAME="${DOCROOT##*/}" ;;
+      *)                 SITE_NAME="${domain}" ;;
+    esac
+  fi
 }
 
 # refresh_fail2ban_logs [LOGFILE] -- make fail2ban watch a vhost's new log files.
@@ -204,7 +234,7 @@ open('${vhost}', 'w').write(out)
   # Write vhost metadata for backup scripts (backup/lib/common.sh reads this)
   # and site-set-domain.sh (name → domain + owner + docroot lookup). SITE_NAME
   # defaults to DOMAIN for sites created before the --name flag existed.
-  local vhost_meta_dir="/etc/litesoup/vhost"
+  local vhost_meta_dir="${VHOST_META_DIR}"
   mkdir -p "${vhost_meta_dir}"
   cat > "${vhost_meta_dir}/${DOMAIN}.conf" <<VHOST_META
 SITE_USER=${SITE_USER}

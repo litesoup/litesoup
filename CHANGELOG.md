@@ -6,6 +6,41 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Fixed
+
+- **`site-create.sh` can create a Laravel or generic site from Git in one
+  command** (#98). The clone failed because `public/` already existed, and the
+  WordPress steps ran for every framework. `--framework=laravel --git-repo=URL`
+  now installs the Composer packages, writes `.env`, and creates the app key and
+  storage link. `--framework=laravel` without a repository failed for the same
+  reason; it now creates a project that uses the site's MariaDB database. An
+  existing app key is no longer replaced on a re-run. (`site/site-create.sh`)
+
+- **`--tls=letsencrypt` works for Laravel and generic sites.** certbot got the app
+  folder instead of the `public/` folder that Apache serves.
+  (`site/site-create.sh`)
+
+- **`site-set-tls.sh`, `site-set-php.sh` and `site-set-domain.sh` keep the site's
+  name and app folder.** They saved the domain as the name and, for Laravel and
+  generic sites, `public/` as the app folder, so later `--name` lookups, webhooks
+  and backups used the wrong values. `site-set-domain.sh --name` also made Apache
+  serve the app folder instead of `public/`. **Affected sites:** run
+  `site-set-tls.sh --domain=D` once with the site's current TLS mode to repair the
+  saved values; do this before `site-delete.sh`. If a domain change exposed the
+  app folder, also set `DocumentRoot` in its vhost back to `public/` first.
+  (`site/_vhost_render.sh`)
+
+- **Git webhooks work.** The listener could not read HTTP requests, its systemd
+  units did not match, GitHub's HMAC signature was compared with the plain secret,
+  and the site was looked up by its domain in the repository name. About one
+  domain in six also got an invalid port. **Existing webhooks:** run
+  `site-set-webhook.sh` again. (`site/site-set-webhook.sh`)
+
+- **The database login of Laravel and generic sites is saved**, in
+  `/etc/litesoup/db/<database>.env` (root only), and kept on a re-run.
+  `site-delete.sh --purge-db` removes it. (`site/site-create.sh`,
+  `site/site-delete.sh`)
+
 ### Documentation
 
 - **Guides corrected against the scripts:** stage numbers, the required

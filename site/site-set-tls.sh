@@ -94,13 +94,12 @@ main() {
 
   SITE_USER="${owner}"
   PHP_VERSION="$(existing_site_php "${DOMAIN}")"
-  DOCROOT="$(existing_site_docroot "${DOMAIN}")"
-  VHOST_DOCROOT="${DOCROOT}"
+  load_site_identity "${DOMAIN}"
 
   log_info "site-set-tls: ${DOMAIN} (owner=${SITE_USER}, php=${PHP_VERSION}, tls=${TLS_MODE})"
 
   if [ "${TLS_MODE}" = "letsencrypt" ]; then
-    certbot_obtain "${DOMAIN}" "${TLS_EMAIL}" "${DOCROOT}" \
+    certbot_obtain "${DOMAIN}" "${TLS_EMAIL}" "${VHOST_DOCROOT}" \
       || { log_error "site-set-tls: LE failed for ${DOMAIN}"; exit 1; }
   elif [ "${TLS_MODE}" = "self-signed" ]; then
     certbot_self_signed "${DOMAIN}"
