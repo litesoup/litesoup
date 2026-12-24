@@ -175,7 +175,7 @@ existing_laravel_site() {
 existing_site_owner() { echo "litesoup"; }
 existing_site_php() { echo "8.3"; }
 existing_site_docroot() { echo "/home/litesoup/webapps/myapp/public"; }
-_find_vhost() { echo "/nonexistent/example.test.conf"; }
+_find_vhost() { [ "$1" = "example.test" ] && echo "/nonexistent/example.test.conf"; }
 STUBS
   printf 'SITE_USER=litesoup\nDOCROOT=%s\nSITE_NAME=%s\nDOMAIN=example.test\n' "$1" "$2" \
     > "${LITESOUP_VHOST_META_DIR}/example.test.conf"

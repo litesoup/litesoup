@@ -7,6 +7,7 @@
 # Changes ONLY:
 #   - Apache vhost ServerName, log paths, TLS cert (re-issued for the new domain)
 #   - WordPress DB via `wp search-replace`
+#   - The Git webhook, if any: config and systemd units (same port and secret)
 # Does NOT touch filesystem directories, git remotes, backup paths, or log paths.
 #
 # The site is identified by --name (preferred) or --domain=OLD_DOMAIN (a
@@ -28,6 +29,8 @@ source "${REPO_ROOT}/install/lib/php.sh"
 source "${REPO_ROOT}/install/lib/certbot.sh"
 # shellcheck source=./_vhost_render.sh
 source "${REPO_ROOT}/site/_vhost_render.sh"
+# shellcheck source=./_webhook.sh
+source "${REPO_ROOT}/site/_webhook.sh"
 
 # Test hook (same pattern as the other site-* scripts).
 if [ "${LITESOUP_ALLOW_TEST_STUBS:-0}" = "1" ] \
@@ -40,6 +43,7 @@ fi
 SITE_NAME=""
 DOMAIN=""               # original/old domain, resolved from --name or --domain
 NEW_DOMAIN=""
+OLD_DOMAIN=""           # set by main once DOMAIN becomes the new domain
 TLS_MODE=""             # '' = preserve the old vhost's TLS mode
 TLS_EMAIL=""
 
@@ -63,7 +67,8 @@ Optional TLS:
 
 This does NOT move or rename files on disk. The docroot, DB, cache keys and
 log files all keep their app-name-derived paths; only the network identity
-(ServerName, TLS cert, and the site/URL in the WordPress DB) is updated.
+(ServerName, TLS cert, the site/URL in the WordPress DB, and the Git webhook)
+is updated. If the certificate fails, the old domain keeps working.
 EOF
 }
 
@@ -146,7 +151,27 @@ resolve_site() {
       TLS_MODE="none"
     fi
   fi
+  # A preserved Let's Encrypt mode needs the address too.
+  if [ "${TLS_MODE}" = "letsencrypt" ] && [ -z "${TLS_EMAIL}" ]; then
+    log_error "${DOMAIN} uses Let's Encrypt: add --email=ADDR (or choose another --tls mode)"; exit 64
+  fi
+  # Never overwrite another site: the new vhost is deleted if anything fails.
+  if [ "${NEW_DOMAIN}" = "${DOMAIN}" ] || _find_vhost "${NEW_DOMAIN}" >/dev/null; then
+    log_error "${NEW_DOMAIN} is already used by a site on this server"; exit 1
+  fi
   log_info "site-set-domain: ${DOMAIN} -> ${NEW_DOMAIN} (name=${SITE_NAME}, owner=${SITE_USER}, tls=${TLS_MODE})"
+}
+
+# EXIT trap while the new vhost is being set up: if anything fails, remove it.
+# The old vhost is untouched until then, so the old domain keeps working.
+rollback_new_vhost() {
+  local rc=$?
+  trap - EXIT
+  a2dissite "${NEW_DOMAIN}.conf" >/dev/null 2>&1 || true
+  rm -f "/etc/apache2/sites-available/${NEW_DOMAIN}.conf" "${VHOST_META_DIR}/${NEW_DOMAIN}.conf"
+  systemctl reload apache2 || true
+  log_error "site-set-domain: domain not switched; the site still uses ${OLD_DOMAIN}"
+  exit "${rc}"
 }
 
 main() {
@@ -154,39 +179,48 @@ main() {
   require_root
   resolve_site
 
-  # 1. Re-issue the TLS cert for the new domain (LE needs webroot challenge).
+  OLD_DOMAIN="${DOMAIN}"
+  DOMAIN="${NEW_DOMAIN}"
+
+  # 1. Get the TLS cert and write the vhost under the new domain name.
   if [ "${DRY_RUN}" = "1" ]; then
     log_info "[DRYRUN] would re-issue TLS cert for ${NEW_DOMAIN} (tls=${TLS_MODE})"
-  elif [ "${TLS_MODE}" = "letsencrypt" ]; then
-    certbot_obtain "${NEW_DOMAIN}" "${TLS_EMAIL}" "${VHOST_DOCROOT}" \
-      || { log_error "site-set-domain: LE failed for ${NEW_DOMAIN}; domain not switched. Re-run with --tls=self-signed or fix DNS first."; exit 1; }
-  elif [ "${TLS_MODE}" = "self-signed" ]; then
-    certbot_self_signed "${NEW_DOMAIN}"
+  else
+    trap rollback_new_vhost EXIT
+    if [ "${TLS_MODE}" = "letsencrypt" ]; then
+      # Apache must serve the new domain over HTTP before the HTTP-01 check.
+      TLS_MODE="none" write_vhost
+      certbot_obtain "${NEW_DOMAIN}" "${TLS_EMAIL}" "${VHOST_DOCROOT}" \
+        || { log_error "site-set-domain: LE failed for ${NEW_DOMAIN}. Re-run with --tls=self-signed or fix DNS first."; exit 1; }
+    elif [ "${TLS_MODE}" = "self-signed" ]; then
+      certbot_self_signed "${NEW_DOMAIN}"
+    fi
   fi
-
-  # 2. Rewrite the vhost under the new domain name (ServerName, log paths, cert).
-  local old_domain="${DOMAIN}"
-  DOMAIN="${NEW_DOMAIN}"
   write_vhost
+  trap - EXIT
 
-  # 3. Disable the old-domain vhost (write_vhost already a2ensite'd the new one).
+  # 2. Disable the old-domain vhost (write_vhost already a2ensite'd the new one).
   if [ "${DRY_RUN}" != "1" ]; then
-    if a2dissite "${old_domain}.conf" >/dev/null 2>&1; then
-      log_info "site-set-domain: disabled old vhost ${old_domain}.conf"
+    if a2dissite "${OLD_DOMAIN}.conf" >/dev/null 2>&1; then
+      log_info "site-set-domain: disabled old vhost ${OLD_DOMAIN}.conf"
     fi
     # Remove the old vhost config file (moved to the new name by write_vhost).
-    rm -f "/etc/apache2/sites-available/${old_domain}.conf"
-    rm -f "${VHOST_META_DIR}/${old_domain}.conf"
+    rm -f "/etc/apache2/sites-available/${OLD_DOMAIN}.conf"
+    rm -f "${VHOST_META_DIR}/${OLD_DOMAIN}.conf"
     systemctl reload apache2
   fi
+
+  # 3. Move the Git webhook. The domain is already switched, so only warn.
+  webhook_move "${OLD_DOMAIN}" "${NEW_DOMAIN}" \
+    || log_warn "site-set-domain: the webhook still uses ${OLD_DOMAIN}; remove it with site-set-webhook.sh --domain=${OLD_DOMAIN} --remove, then set it up again"
 
   # 4. Update WordPress site/home URLs in the DB (only for wordpress framework).
   if [ -f "${DOCROOT}/wp-config.php" ]; then
     if [ "${DRY_RUN}" = "1" ]; then
-      log_info "[DRYRUN] would wp search-replace ${old_domain} -> ${NEW_DOMAIN} in ${DOCROOT}"
+      log_info "[DRYRUN] would wp search-replace ${OLD_DOMAIN} -> ${NEW_DOMAIN} in ${DOCROOT}"
     else
       sudo -H -u "${SITE_USER}" wp --path="${DOCROOT}" search-replace \
-        "${old_domain}" "${NEW_DOMAIN}" --all-tables-with-prefix --recurse-objects --skip-columns=guid \
+        "${OLD_DOMAIN}" "${NEW_DOMAIN}" --all-tables-with-prefix --recurse-objects --skip-columns=guid \
         || log_warn "site-set-domain: wp search-replace had warnings (check URLs manually)"
     fi
   else
@@ -196,13 +230,13 @@ main() {
   # 5. Best-effort: revoke the old-domain cert now that nothing serves it.
   if [ "${TLS_MODE}" != "none" ]; then
     if [ "${DRY_RUN}" = "1" ]; then
-      log_info "[DRYRUN] would revoke old-domain cert for ${old_domain}"
+      log_info "[DRYRUN] would revoke old-domain cert for ${OLD_DOMAIN}"
     else
-      certbot_revoke "${old_domain}"
+      certbot_revoke "${OLD_DOMAIN}"
     fi
   fi
 
-  log_info "site-set-domain: ${old_domain} -> ${NEW_DOMAIN} done (name=${SITE_NAME}, docroot=${DOCROOT})"
+  log_info "site-set-domain: ${OLD_DOMAIN} -> ${NEW_DOMAIN} done (name=${SITE_NAME}, docroot=${DOCROOT})"
 }
 
 main "$@"

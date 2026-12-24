@@ -215,8 +215,8 @@ sudo bash site/site-set-tls.sh --domain=example.com --tls=none
 Because the on-disk identity (`--name`) is decoupled from the domain, you
 can move a site to a new domain without moving or renaming anything on
 disk. `site-set-domain.sh` updates only the Apache `ServerName`, the TLS
-cert (re-issued for the new domain), and the WordPress `siteurl`/`home`
-in the database — it never touches the docroot, git remotes, backup
+cert (re-issued for the new domain), the WordPress `siteurl`/`home`
+in the database, and the Git webhook — it never touches the docroot, git remotes, backup
 paths, or log paths.
 
 ```bash
@@ -230,6 +230,16 @@ sudo bash site/site-set-domain.sh \
 Identify the site by its app `--name`, or fall back to `--domain=OLD` for
 sites created before the `--name` flag existed. Omit `--tls` to preserve
 the site's current TLS mode for the new domain.
+
+With Let's Encrypt, point the DNS of the new domain at the server first, and
+always pass `--email`, also when the site already uses Let's Encrypt. If the
+certificate fails, nothing is switched: the old domain keeps working and you can
+run the command again. The new domain must not belong to another site on the
+server.
+
+A Git webhook moves to the new domain with the same port, secret, branch and
+post-deploy command. If the URL at your Git provider contains the server's IP,
+it stays the same; if it contains the old domain, update it.
 
 ## Set up Git webhook auto-deploy
 
