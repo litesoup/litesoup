@@ -11,9 +11,22 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=../install/lib/common.sh
 source "${SCRIPT_DIR}/../install/lib/common.sh"
 
+# Test hook (same pattern as site-create.sh): bats can replace functions that
+# need real root / a real system by sourcing a stub file. Requires TWO explicit
+# env vars to defend against attacker-controlled environments.
+if [ "${LITESOUP_ALLOW_TEST_STUBS:-0}" = "1" ] \
+   && [ -n "${LITESOUP_TEST_STUBS:-}" ] \
+   && [ -f "${LITESOUP_TEST_STUBS}" ]; then
+  # shellcheck disable=SC1090
+  source "${LITESOUP_TEST_STUBS}"
+fi
+
 SFTP_USER=""
 NO_SSH=0
-OVERRIDE_FILE="/etc/ssh/sshd_config.d/52-litesoup-sftp-chroot.conf"
+SSHD_CONF_DIR="${LITESOUP_SSHD_CONF_DIR:-/etc/ssh/sshd_config.d}"   # overridable for bats
+# Up to 0.11.0 all users shared this file, so each new user replaced the last one.
+LEGACY_FILE="${SSHD_CONF_DIR}/52-litesoup-sftp-chroot.conf"
+CHANGED=0
 
 usage() {
   cat <<'EOF'
@@ -47,6 +60,51 @@ Chroot directory permissions:
   root:root with mode 0755. The user's writable directories (webapps/,
   .ssh/, etc.) are subdirectories owned by the user.
 EOF
+}
+
+user_conf() { printf '%s' "${SSHD_CONF_DIR}/52-litesoup-sftp-chroot-$1.conf"; }
+
+# write_user_conf USER HOME -- write the user's own Match block if it differs.
+write_user_conf() {
+  local user="$1" home="$2" file desired
+  file="$(user_conf "${user}")"
+  desired="$(cat <<EOF
+# ${file} — managed by litesoup harden-sftp.sh
+# SFTP-only chroot for user ${user}
+Match User ${user}
+  ForceCommand internal-sftp
+  ChrootDirectory ${home}
+  PermitTunnel no
+  X11Forwarding no
+  AllowAgentForwarding no
+  PasswordAuthentication no
+EOF
+)"
+  if [ -f "${file}" ] && [ "$(cat "${file}")" = "${desired}" ]; then
+    log_info "harden-sftp: SFTP config already up to date for ${user}"
+  else
+    echo "${desired}" > "${file}"
+    CHANGED=1
+  fi
+  chmod 0644 "${file}"
+}
+
+# warn_unrestricted_users -- name users who look like SFTP clients (their home was
+# given to root for the chroot) but have no Match block, because an older version
+# replaced it. They can log in to a shell. Not repaired here: an operator may have
+# removed the block on purpose.
+warn_unrestricted_users() {
+  local dir user
+  for dir in "${LITESOUP_HOME_ROOT:-/home}"/*/; do
+    dir="${dir%/}"
+    user="${dir##*/}"
+    [ -d "${dir}/webapps" ] || continue
+    [ ! -f "$(user_conf "${user}")" ] || continue
+    id "${user}" >/dev/null 2>&1 || continue
+    [ "$(stat -c '%U' "${dir}")" = "root" ] || continue
+    [ "$(stat -c '%U' "${dir}/webapps")" = "${user}" ] || continue
+    log_warn "harden-sftp: ${user} has no SFTP restriction and may get a shell. To restore it: sudo bash harden-sftp.sh --user=${user} --no-ssh"
+  done
 }
 
 main() {
@@ -104,44 +162,24 @@ main() {
   fi
 
   # 4. Write SSH Match block for SFTP chroot
-  local desired
-  desired="$(cat <<EOF
-# /etc/ssh/sshd_config.d/52-litesoup-sftp-chroot.conf — managed by litesoup harden-sftp.sh
-# SFTP-only chroot for user ${SFTP_USER}
-Match User ${SFTP_USER}
-  ForceCommand internal-sftp
-  ChrootDirectory ${home}
-  PermitTunnel no
-  X11Forwarding no
-  AllowAgentForwarding no
-  PasswordAuthentication no
-EOF
-)"
-
   log_info "harden-sftp: configuring SFTP chroot for ${SFTP_USER} (${home})"
 
   if [ "${DRY_RUN}" != "1" ]; then
-    local override_dir
-    override_dir="$(dirname "${OVERRIDE_FILE}")"
-    [ -d "${override_dir}" ] || { log_error "${override_dir} missing — is openssh-server installed?"; exit 1; }
+    [ -d "${SSHD_CONF_DIR}" ] || { log_error "${SSHD_CONF_DIR} missing — is openssh-server installed?"; exit 1; }
 
-    # Check if config already exists and is different
-    if [ -f "${OVERRIDE_FILE}" ]; then
-      local current
-      current="$(cat "${OVERRIDE_FILE}")"
-      if [ "${current}" = "${desired}" ]; then
-        log_info "harden-sftp: SFTP config already up to date for ${SFTP_USER}"
-      else
-        log_info "harden-sftp: updating SFTP config (previous config had different content)"
-        echo "${desired}" > "${OVERRIDE_FILE}"
-        CHANGED=1
+    write_user_conf "${SFTP_USER}" "${home}"
+
+    # Move the user of the old shared file to a file of their own.
+    if [ -f "${LEGACY_FILE}" ]; then
+      local old_user old_home
+      old_user="$(awk '$1=="Match" && $2=="User" {print $3; exit}' "${LEGACY_FILE}")"
+      old_home="$(awk '$1=="ChrootDirectory" {print $2; exit}' "${LEGACY_FILE}")"
+      if [ -n "${old_user}" ] && [ -n "${old_home}" ] && [ ! -f "$(user_conf "${old_user}")" ]; then
+        write_user_conf "${old_user}" "${old_home}"
       fi
-    else
-      echo "${desired}" > "${OVERRIDE_FILE}"
+      rm -f "${LEGACY_FILE}"
       CHANGED=1
     fi
-
-    chmod 0644 "${OVERRIDE_FILE}"
 
     # 5. Fix chroot directory permissions
     # The chroot root MUST be root-owned for chroot to work.
@@ -161,15 +199,16 @@ EOF
     fi
 
     # Reload sshd if config changed
-    if [ "${CHANGED:-0}" = "1" ]; then
+    if [ "${CHANGED}" = "1" ]; then
       if sshd -t 2>/dev/null; then
         systemctl reload sshd
         log_info "harden-sftp: sshd reloaded"
       else
-        log_error "harden-sftp: sshd configtest FAILED — review ${OVERRIDE_FILE}"
+        log_error "harden-sftp: sshd configtest FAILED — review $(user_conf "${SFTP_USER}")"
         exit 1
       fi
     fi
+    warn_unrestricted_users
   fi
 
   log_info "harden-sftp: COMPLETE for ${SFTP_USER}"

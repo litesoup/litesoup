@@ -6,7 +6,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Security
+
+- **A second SFTP user no longer removes the first one's restriction.** All users
+  shared one sshd file, so `harden-sftp.sh` (also run by `site-create-user.sh`)
+  replaced the block of the user before, who could then log in to a shell. Each user
+  now has their own file, and the user in the old file is moved. **Affected
+  servers:** those with two or more users made by `site-create-user.sh`. Run
+  `harden-sftp.sh --user=NAME --no-ssh` for each SFTP user; it also names users who
+  have lost their restriction. (`harden/harden-sftp.sh`, `site/site-user-list.sh`)
+
+- **The webhook listener limits what requests without a valid signature can use:** 8
+  connections at a time, 30 seconds and 10 MB per request. A request with no
+  signature or token is refused before its body is read.
+  (`site/site-set-webhook.sh`)
+
 ### Fixed
+
+- **Re-running `site-create.sh --framework=laravel` finishes a new project that
+  stopped half way.** It reported success but left out the Composer packages and the
+  database login. (`site/site-create.sh`)
+
+- **`site-create.sh` can clone a private repository over SSH.** The Git server's
+  host key was unknown, so the clone failed, and the message did not say why. The
+  key is now saved on first use, and Git's own error is shown. The guide explains how
+  to create the deploy key. (`site/site-create.sh`, `docs/sites.md`)
 
 - **`site-create.sh` can create a Laravel or generic site from Git in one
   command** (#98). The clone failed because `public/` already existed, and the

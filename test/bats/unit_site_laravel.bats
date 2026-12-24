@@ -32,9 +32,15 @@ install() {
 must_be_empty() {
   [ -z "$(ls -A "$1" 2>/dev/null)" ] || { echo "target not empty: $1"; return 1; }
 }
+ssh-keygen() { [ -f "${WORK}/known" ]; }
+ssh-keyscan() { echo "${!#} ssh-ed25519 KEY"; }
 git() {
   echo "GIT: $*"
   [ "$1" = clone ] || return 0
+  if [ -f "${WORK}/clone-fails" ]; then
+    echo "fatal: cannot read https://TOKEN@git.test/app.git" >&2
+    return 128
+  fi
   local target="${!#}"
   must_be_empty "${target}" || return 128
   mkdir -p "${target}/.git"
@@ -55,6 +61,9 @@ php_stub() {
       must_be_empty "${!#}" || return 1
       mkdir -p "${!#}/public"
       touch "${!#}/artisan"
+      if [ -f "${WORK}/composer-fails" ]; then rm "${WORK}/composer-fails"; return 1; fi
+      mkdir -p "${!#}/vendor"
+      touch "${!#}/vendor/autoload.php"
       printf 'APP_KEY=base64:x\nDB_CONNECTION=sqlite\n# DB_HOST=127.0.0.1\n' > "${!#}/.env" ;;
   esac
 }
@@ -74,7 +83,8 @@ create() {
   ln -sfn "${REPO_ROOT}/install/lib" "${WORK}/install/lib"
   ln -sfn "${REPO_ROOT}/site/_vhost_render.sh" "${WORK}/site/_vhost_render.sh"
   sed "s|/home/\${SITE_USER}/webapps/\${SITE_NAME}|${APP}|g" \
-    "${REPO_ROOT}/site/site-create.sh" > "${WORK}/site/site-create.sh"
+    "${REPO_ROOT}/site/site-create.sh" | sed "s|/home/\${SITE_USER}/.ssh|${WORK}/ssh|g" \
+    > "${WORK}/site/site-create.sh"
   env LITESOUP_ALLOW_TEST_STUBS=1 LITESOUP_TEST_STUBS="${STUBS_FILE}" DRY_RUN=0 \
     bash "${WORK}/site/site-create.sh" --name=myapp --domain=example.test "$@"
 }
@@ -125,6 +135,49 @@ saved_pw() { sed -n 's/^DB_PASSWORD=//p' "${LITESOUP_DB_CREDS_DIR}"/*.env; }
   # The key from create-project must survive.
   refute_output --partial "key:generate"
   grep -qx "DB_CONNECTION=mysql" "${APP}/.env"
+}
+
+@test "a new Laravel project that stopped half way is finished by a re-run" {
+  touch "${WORK}/composer-fails"
+  run -1 create --framework=laravel
+  assert_output --partial "run the same command again"
+  run -0 create --framework=laravel
+  assert_output --partial "PHP: composer install"
+  assert_output --partial "migrate --force"
+  assert_output --partial "key:generate"
+  grep -qx "DB_CONNECTION=mysql" "${APP}/.env"
+  grep -qx "DB_PASSWORD=$(saved_pw)" "${APP}/.env"
+}
+
+@test "a re-run leaves the .env of a finished new project alone" {
+  create --framework=laravel
+  printf 'APP_KEY=base64:x\nDB_CONNECTION=sqlite\n' > "${APP}/.env"
+  touch "${APP}/vendor/autoload.php"
+  run -0 create --framework=laravel
+  refute_output --partial "PHP: composer install"
+  refute_output --partial "migrate --force"
+  [ "$(cat "${APP}/.env")" = "$(printf 'APP_KEY=base64:x\nDB_CONNECTION=sqlite')" ]
+}
+
+@test "git@ repository: the host key is saved once, for the site user" {
+  run -0 create --framework=laravel --git-repo=git@git.test:org/app.git
+  [ "$(cat "${WORK}/ssh/known_hosts")" = "git.test ssh-ed25519 KEY" ]
+}
+
+@test "git@ repository: a known host is left alone, https needs none" {
+  touch "${WORK}/known"
+  create --framework=laravel --git-repo=git@git.test:org/app.git
+  [ ! -e "${WORK}/ssh" ]
+  rm "${WORK}/known"
+  create --framework=laravel --git-repo=https://git.test/app.git
+  [ ! -e "${WORK}/ssh" ]
+}
+
+@test "a failed clone shows git's own error without the token" {
+  touch "${WORK}/clone-fails"
+  run -1 create --framework=laravel --git-repo=https://TOKEN@git.test/app.git
+  assert_output --partial "fatal: cannot read https://***@git.test/app.git"
+  refute_output --partial "fatal: cannot read https://TOKEN"
 }
 
 @test "laravel + --git-repo stops when the repo is not a Laravel app" {
@@ -199,6 +252,12 @@ KEPT="name=myapp docroot=/home/litesoup/webapps/myapp public=/home/litesoup/weba
 
 @test "site-set-tls repairs metadata an older version overwrote" {
   existing_laravel_site /home/litesoup/webapps/myapp/public example.test
+  run_site_script site-set-tls.sh --domain=example.test --tls=none
+  assert_output --partial "${KEPT}"
+}
+
+@test "site-set-tls repairs a name that is a domain the site no longer has" {
+  existing_laravel_site /home/litesoup/webapps/myapp old.test
   run_site_script site-set-tls.sh --domain=example.test --tls=none
   assert_output --partial "${KEPT}"
 }

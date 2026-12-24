@@ -89,6 +89,8 @@ main() {
     [ -n "${meta_docroot}" ] && docroot="${meta_docroot}"
   fi
   db="$(db_ident_for "${app_name}")"
+  # Left by a Laravel setup that did not finish; see setup_laravel.
+  run_or_dryrun rm -f "${DB_CREDS_DIR}/${db}.incomplete"
 
   # First, so that no push deploys into the folder while it is being deleted.
   webhook_remove "${DOMAIN}"

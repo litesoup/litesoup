@@ -42,7 +42,7 @@ main() {
   require_root
 
   local header_printed=0
-  local sftp_config="/etc/ssh/sshd_config.d/52-litesoup-sftp-chroot.conf"
+  local sshd_conf_dir="/etc/ssh/sshd_config.d"
 
   while IFS= read -r -d '' dir; do
     local user
@@ -74,7 +74,7 @@ main() {
 
     # SFTP status
     local sftp_status="no"
-    if [ -f "${sftp_config}" ] && grep -q "Match User ${user}\b" "${sftp_config}" 2>/dev/null; then
+    if grep -qxF "Match User ${user}" "${sshd_conf_dir}"/52-litesoup-sftp-chroot*.conf 2>/dev/null; then
       sftp_status="yes"
     fi
 

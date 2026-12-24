@@ -92,14 +92,12 @@ load_site_identity() {
   if [[ "${DOCROOT}" =~ ^(/home/[^/]+/webapps/[^/]+)/public$ ]]; then
     DOCROOT="${BASH_REMATCH[1]}"
   fi
-  # The app folder is named after the site. For sites older than --name that is
-  # the domain, so this changes nothing for them.
-  if [ -z "${SITE_NAME}" ] || [ "${SITE_NAME}" = "${domain}" ]; then
-    case "${DOCROOT}" in
-      /home/*/webapps/*) SITE_NAME="${DOCROOT##*/}" ;;
-      *)                 SITE_NAME="${domain}" ;;
-    esac
+  # The app folder is named after the site and never moves, so it wins over the
+  # saved name, which can be a domain, also one the site no longer has.
+  if [[ "${DOCROOT}" =~ ^/home/[^/]+/webapps/([^/]+) ]]; then
+    SITE_NAME="${BASH_REMATCH[1]}"
   fi
+  [ -n "${SITE_NAME}" ] || SITE_NAME="${domain}"
 }
 
 # refresh_fail2ban_logs [LOGFILE] -- make fail2ban watch a vhost's new log files.

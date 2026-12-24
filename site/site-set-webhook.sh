@@ -205,7 +205,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs
 
 CONFIG_DIR = "/etc/litesoup/webhooks"
-MAX_BODY = 25 * 1024 * 1024  # GitHub's own limit
+# Anyone can reach this port, so these limits bound the memory that requests
+# without a valid signature can use.
+MAX_BODY = 10 * 1024 * 1024
+MAX_CONNECTIONS = 8
+REQUEST_TIMEOUT = 30  # seconds for one whole request, however slowly it arrives
 IDLE_EXIT = 60  # seconds without requests; systemd starts us again when needed
 COMMAND_TIMEOUT = 900  # composer and npm can be slow
 
@@ -275,8 +279,6 @@ def deploy(config):
 
 
 class Handler(BaseHTTPRequestHandler):
-    timeout = 30  # drop clients that stop sending
-
     def respond(self, status, text):
         log(f"{status} {text}")
         data = (text + "\n").encode()
@@ -293,7 +295,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(411, "Content-Length required")
         if not 0 <= length <= MAX_BODY:
             return self.respond(413, "request body too large")
+        if "X-Hub-Signature-256" not in self.headers and "X-Gitlab-Token" not in self.headers:
+            # Read a small body anyway: closing with unread data resets the
+            # connection, and the client would not see the answer.
+            self.rfile.read(min(length, 65536))
+            return self.respond(403, "invalid or missing signature")
         body = self.rfile.read(length)
+        if len(body) < length:
+            return log("client left or was too slow")
 
         config = load_config(self.server.domain)
         if not is_authentic(config.get("WEBHOOK_SECRET", ""), self.headers, body):
@@ -329,6 +338,34 @@ class Server(ThreadingHTTPServer):
         self.socket = sock
         self.domain = domain
         self.idle = False
+        self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            log("too many connections: one refused")
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        def expire():
+            try:
+                request.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass  # already closed
+
+        timer = threading.Timer(REQUEST_TIMEOUT, expire)
+        timer.daemon = True
+        try:
+            timer.start()
+            super().process_request_thread(request, client_address)
+        finally:
+            timer.cancel()
+            self.slots.release()
 
     def handle_timeout(self):
         self.idle = not deploy_lock.locked()

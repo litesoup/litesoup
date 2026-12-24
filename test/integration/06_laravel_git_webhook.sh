@@ -232,4 +232,57 @@ if compgen -G '/etc/systemd/system/litesoup-webhook@generic2.test.*' >/dev/null 
   fail "webhook files left after site-delete"
 fi
 
+# --- 6. Private repository over SSH, as docs/sites.md describes ---------------
+systemctl start ssh
+rm -f /run/nologin   # this container never finishes booting, which blocks SSH logins
+ssh-keygen -q -t ed25519 -N "" -f /root/client-key
+for u in client1 client2; do
+  bash site/site-create-user.sh --name="${u}" --ssh-key="$(cat /root/client-key.pub)" --no-site
+done
+# Both clients stay restricted: the second must not remove the first one's block.
+for u in client1 client2; do
+  # Not through a pipe: grep -q stops reading early, which fails under pipefail.
+  out="$(sshd -T -C "user=${u},host=localhost,addr=127.0.0.1")"
+  grep -qx 'forcecommand internal-sftp' <<<"${out}" || fail "${u} is not restricted to SFTP"
+  out="$(timeout 10 ssh -i /root/client-key -o StrictHostKeyChecking=no "${u}@localhost" echo shell 2>/dev/null || true)"
+  [ "${out}" != "shell" ] || fail "${u} gets a shell"
+done
+bash site/site-user-list.sh | awk '$1=="client1" && $4=="yes" {ok=1} END {exit !ok}' \
+  || fail "site-user-list does not show the SFTP restriction"
+
+sudo -H -u client1 ssh-keygen -q -t ed25519 -N "" -f /home/client1/.ssh/id_ed25519
+useradd --create-home --shell /bin/bash git
+install -d -m 0700 -o git -g git /home/git/.ssh
+private_site() {
+  bash site/site-create.sh --name=priv --user=client1 --domain=priv.test \
+    --framework=generic --git-repo=git@localhost:/srv/git/myapp.git
+}
+if out="$(private_site 2>&1)"; then fail "cloned without a deploy key"; fi
+grep -q 'Permission denied' <<<"${out}" || fail "git's error is not shown: ${out}"
+install -m 0600 -o git -g git /home/client1/.ssh/id_ed25519.pub /home/git/.ssh/authorized_keys
+private_site
+[ -f /home/client1/webapps/priv/public/version.txt ] || fail "private repository not cloned"
+
+# --- 7. A new Laravel project that stops half way is finished by a re-run -----
+new_project() { bash site/site-create.sh --name=newapp --domain=newapp.test --framework=laravel; }
+composer_path="$(command -v composer)"
+mv "${composer_path}" "${composer_path}.real"   # same folder: it loads files relative to itself
+# Stops after the project files, before the packages.
+cat > "${composer_path}" <<'COMPOSER'
+<?php
+$args = array_slice($argv, 1);
+if ($args[0] === 'create-project') $args[] = '--no-install';
+passthru('php8.4 ' . escapeshellarg($argv[0] . '.real') . ' ' . implode(' ', array_map('escapeshellarg', $args)), $rc);
+exit($args[0] === 'create-project' ? 1 : $rc);
+COMPOSER
+chmod 0755 "${composer_path}"
+if new_project; then fail "site-create succeeded although composer failed"; fi
+[ -f /home/litesoup/webapps/newapp/artisan ] || fail "test setup: no project files"
+mv -f "${composer_path}.real" "${composer_path}"
+new_project
+grep -qx 'DB_CONNECTION=mysql' /home/litesoup/webapps/newapp/.env || fail "no MariaDB login in .env"
+grep -q 'newapp.test' /etc/hosts || echo '127.0.0.1 newapp.test' >>/etc/hosts
+code="$(curl -sS -o /dev/null -w '%{http_code}' http://newapp.test/)"
+[ "${code}" = "200" ] || fail "finished project returned ${code}"
+
 echo "06_laravel_git_webhook: PASS"
