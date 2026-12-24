@@ -173,6 +173,8 @@ write_vhost() {
     Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
     Header edit Set-Cookie ^(.*)$ "\$1; Secure"
 
+    ${waf_include}
+
     <Directory ${VHOST_DOCROOT}>
         Options -Indexes +FollowSymLinks
         AllowOverride All
