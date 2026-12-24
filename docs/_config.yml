@@ -22,13 +22,13 @@ search:
 # Repo links + edit-this-page links in the footer
 gh_edit_link: true
 gh_edit_link_text: "Edit this page on GitHub"
-gh_edit_repository: "https://github.com/codetot-web/litesoup"
+gh_edit_repository: "https://github.com/litesoup/litesoup"
 gh_edit_branch: "main"
 gh_edit_source: docs
 gh_edit_view_mode: "tree"
 
 # Footer text
-footer_content: 'litesoup is open source. <a href="https://github.com/codetot-web/litesoup">Star us on GitHub</a>.'
+footer_content: 'litesoup is open source. <a href="https://github.com/litesoup/litesoup">Star us on GitHub</a>.'
 
 # Build hygiene
 exclude:
