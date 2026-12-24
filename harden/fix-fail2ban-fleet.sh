@@ -60,7 +60,10 @@ for f in "$JD"/*wp-login*; do
   FNAME=$(grep -oE '^[[:space:]]*filter[[:space:]]*=[[:space:]]*\S+' "$f" | tail -1 | sed -E 's/.*=[[:space:]]*//')
   [ -n "$FNAME" ] || FNAME=litesoup-wp-login
   FF="$FD/$FNAME.conf"
-  if [ ! -f "$FF" ] || [ "$(grep -c 'POST /wp-login' "$FF" 2>/dev/null || echo 0)" = 0 ]; then
+  # NOTE: `grep -c` prints "0" AND exits 1 when nothing matches — `$(grep -c … || echo 0)`
+  # would capture "0\n0" and never be `= 0`, silently skipping the fix.
+  CNT=$(grep -c 'POST /wp-login' "$FF" 2>/dev/null || true)
+  if [ ! -f "$FF" ] || [ "${CNT:-0}" = 0 ]; then
     if [ "$DRY" = 1 ]; then echo "    [dry-run] write filter $FF"; else
       { echo "# /etc/fail2ban/filter.d/$FNAME.conf — managed by CODETOT fleet fix."; echo "$WL_FILTER_BODY"; } > "$FF"
     fi
@@ -122,8 +125,11 @@ if [ "${FORCE_4XXSCAN:-1}" = 1 ] && systemctl is-active --quiet apache2; then
          | sed -E 's/^[[:space:]]*(ServerName|ServerAlias)[[:space:]]+//' | tr ' ' '\n' \
          | grep -vE '^\*|^$|\.local$' | sort -u)
   PROXIED=0
+  UNRESOLVED=0
   for d in $DOTS; do
-    res=$(getent ahostsv4 "$d" 2>/dev/null | awk 'NR==1{print $1}')
+    # DNS can hang on a box with a dead resolver — never let one lookup stall the run.
+    res=$(timeout 3 getent ahostsv4 "$d" 2>/dev/null | awk 'NR==1{print $1}')
+    if [ -z "$res" ]; then UNRESOLVED=$((UNRESOLVED+1)); continue; fi
     case "$res" in
       172.6[4-9].*|172.7[01].*|104.1[6-9].*|104.2[0-9].*|104.3[01].*|162.15[89].*|188.114.*|141.101.*|108.162.*|190.93.*|198.41.*) PROXIED=$((PROXIED+1)) ;;
     esac
@@ -131,16 +137,24 @@ if [ "${FORCE_4XXSCAN:-1}" = 1 ] && systemctl is-active --quiet apache2; then
   # Secondary: $1 must never be a CF edge IP. tail -q so file headers don't become $1.
   CFEDGE=$(tail -q -n 300 /var/log/apache2/*-ssl-access.log 2>/dev/null | awk '$1 ~ /^[0-9]+\./ {print $1}' | \
            grep -cE '^(172\.6[4-9]\.|172\.7[01]\.|104\.1[6-9]\.|104\.2[0-9]\.|104\.3[01]\.|162\.15[89]\.|188\.114\.|141\.101\.|108\.162\.|190\.93\.|198\.41\.)')
-  if [ "$PROXIED" = 0 ] && [ "$CFEDGE" = 0 ] && [ -n "$(ls /var/log/apache2/*-ssl-access.log 2>/dev/null)" ]; then
+  if [ "$PROXIED" = 0 ] && [ "$UNRESOLVED" = 0 ] && [ "$CFEDGE" = 0 ] && [ -n "$(ls /var/log/apache2/*-ssl-access.log 2>/dev/null)" ]; then
     FOURXX=1
   else
-    say "SKIP 4xxscan (cf_proxied_domains=$PROXIED cf_edge_ips_in_log=$CFEDGE ssl_logs=$(find /var/log/apache2 -maxdepth 1 -name '*-ssl-access.log' 2>/dev/null | wc -l)) — roll out mod_remoteip / fix CF first"
+    say "SKIP 4xxscan (cf_proxied_domains=$PROXIED unresolved_domains=$UNRESOLVED cf_edge_ips_in_log=$CFEDGE ssl_logs=$(find /var/log/apache2 -maxdepth 1 -name '*-ssl-access.log' 2>/dev/null | wc -l)) — roll out mod_remoteip / fix CF first"
   fi
 fi
 if [ "$FOURXX" = 1 ]; then
   if [ "$DRY" = 1 ]; then echo "    [dry-run] add 4xxscan jail"; else
-    printf '%s\n' '# CODETOT scanner flood jail.' '[Definition]' \
-      'failregex = ^<HOST> -[^"]*"[A-Z]+ [^"]*" (?:400|403|404) \d+' 'ignoreregex =' \
+    printf '%s\n' '# CODETOT scanner flood jail — counts 400/403/404 (path probing).' \
+      '# Benign noise ignored: missing static assets, /autodiscover/ (Outlook loop),' \
+      '# /wp-json/ (Gutenberg admin polling), /.well-known/, robots/favicon/ads.' \
+      '[Definition]' \
+      'failregex = ^<HOST> -[^"]*"[A-Z]+ [^"]*" (?:400|403|404) \d+' \
+      'ignoreregex = ^<HOST> -[^"]*"[A-Z]+ [^"]*\.(?:js|mjs|css|map|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|eot|otf|mp4|webm|pdf)(?:\?[^"]*)? HTTP/[^"]*" (?:400|403|404) \d+' \
+      '              ^<HOST> -[^"]*"[A-Z]+ /autodiscover/' \
+      '              ^<HOST> -[^"]*"[A-Z]+ /wp-json/' \
+      '              ^<HOST> -[^"]*"[A-Z]+ /\.well-known/' \
+      '              ^<HOST> -[^"]*"[A-Z]+ /(?:robots\.txt|favicon\.ico|ads\.txt|sitemap[^ ]*) HTTP' \
       > "$FD/litesoup-4xxscan.conf"
     printf '%s\n' '# CODETOT scanner flood jail. Safe only where the access log holds real' \
       '# client IPs (mod_remoteip + trusted proxies; never Cloudflare edge IPs).' '[4xxscan]' \
