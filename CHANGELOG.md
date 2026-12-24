@@ -50,6 +50,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   **Affected sites:** run `site-set-webhook.sh --domain=OLD --remove`, then set the
   webhook up again. (`site/site-set-domain.sh`, `site/_webhook.sh`)
 
+- **`site-set-domain.sh` keeps the 6G firewall.** A site created with `--waf` lost
+  it without any message when its domain changed. **Affected sites:** copy
+  `templates/apache/waf-6g.conf` to `/etc/apache2/litesoup-waf.d/<domain>.conf`,
+  then run `site-set-tls.sh --domain=D` with the site's current TLS mode.
+  (`site/site-set-domain.sh`, `site/_vhost_render.sh`)
+
 - **`site-delete.sh` removes the site's Git webhook.** Its config, with the secret,
   its systemd units and its open port stayed behind. **Sites already deleted:** run
   `site-set-webhook.sh --domain=D --remove`. (`site/site-delete.sh`,

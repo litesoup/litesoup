@@ -9,7 +9,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 meta() { sed -n "s/^$2=//p" "/etc/litesoup/vhost/$1.conf"; }
 
 systemctl is-active --quiet apache2 || bash install/install-stack.sh
-grep -q 'laravel.test' /etc/hosts || echo '127.0.0.1 laravel.test laravel2.test laravel3.test generic.test generic2.test' >>/etc/hosts
+grep -q 'laravel.test' /etc/hosts || echo '127.0.0.1 laravel.test laravel2.test laravel3.test generic.test generic2.test waf.test waf2.test waf3.test' >>/etc/hosts
 
 # --- 1. Laravel from a real repository --------------------------------------
 APP=/home/laravel/webapps/lapp
@@ -70,7 +70,8 @@ case "${cmd}" in
     acme="${root}/.well-known/acme-challenge"
     mkdir -p "${acme}"
     echo "token-${domain}" > "${acme}/t"
-    got="$(curl -sS "http://${domain}/.well-known/acme-challenge/t" || true)"
+    # Its real user agent, because the 6G firewall blocks curl's.
+    got="$(curl -sS -A "Mozilla/5.0 (compatible; Let's Encrypt validation server; +https://www.letsencrypt.org)" "http://${domain}/.well-known/acme-challenge/t" || true)"
     rm -f "${acme}/t"
     rmdir "${acme}" "${root}/.well-known"
     [ "${got}" = "token-${domain}" ] || { echo "HTTP-01 check failed for ${domain}: ${got}" >&2; exit 1; }
@@ -169,6 +170,33 @@ fi
 
 bash site/site-set-webhook.sh --name=gen --remove
 if ss -ltn | grep -q ':65201 '; then fail "port still open after --remove"; fi
+
+# --- 3b. The 6G firewall stays on after a domain change ----------------------
+WAF=/etc/apache2/litesoup-waf.d
+# waf_code DOMAIN -> HTTP statuses of a normal request and of one to block. The
+# firewall blocks curl's own user agent, so use another one.
+waf_code() {
+  curl -sS -A Firefox -o /dev/null -w '%{http_code} ' "http://$1/version.txt"
+  curl -sS -A Firefox -o /dev/null -w '%{http_code}' "http://$1/version.txt?q=base64_encode"
+}
+bash site/site-create.sh --name=waf --domain=waf.test --framework=generic \
+  --git-repo=https://git.test/myapp.git --waf
+[ "$(waf_code waf.test)" = "200 403" ] || fail "firewall does not block on a new site"
+# A failed change must keep the firewall and leave nothing behind.
+if bash site/site-set-domain.sh --name=waf --new-domain=nodns.test \
+    --tls=letsencrypt --email=admin@example.test; then
+  fail "site-set-domain succeeded without a certificate"
+fi
+[ "$(waf_code waf.test)" = "200 403" ] || fail "firewall lost after a failed domain change"
+[ ! -e "${WAF}/nodns.test.conf" ] || fail "firewall file left after a failed domain change"
+bash site/site-set-domain.sh --name=waf --new-domain=waf2.test
+[ "$(waf_code waf2.test)" = "200 403" ] || fail "firewall lost after a domain change"
+[ ! -e "${WAF}/waf.test.conf" ] || fail "firewall file of the old domain left"
+# Let's Encrypt gets through the firewall on the temporary HTTP vhost.
+bash site/site-set-domain.sh --name=waf --new-domain=waf3.test \
+  --tls=letsencrypt --email=admin@example.test || fail "firewall blocks the certificate check"
+grep -q "${WAF}/waf3.test.conf" /etc/apache2/sites-available/waf3.test.conf || fail "firewall not in the new vhost"
+bash site/site-delete.sh --name=waf --purge-db
 
 # --- 4. Delete removes the saved credentials with the database ---------------
 bash site/site-delete.sh --name=lapp --user=laravel --purge-db

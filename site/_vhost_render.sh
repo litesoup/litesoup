@@ -13,6 +13,8 @@ LITESOUP_VHOST_RENDER_SH=1
 
 # Per-site metadata, one <domain>.conf each. Overridable for bats.
 VHOST_META_DIR="${LITESOUP_VHOST_META_DIR:-/etc/litesoup/vhost}"
+# One <domain>.conf for each site with the 6G firewall. Overridable for bats.
+WAF_DIR="${LITESOUP_WAF_DIR:-/etc/apache2/litesoup-waf.d}"
 
 # Locate a site's Apache vhost config file. Checks sites-available/ first
 # (canonical Apache convention — used by write_vhost + a2ensite), then falls
@@ -126,17 +128,16 @@ refresh_fail2ban_logs() {
 # Laravel/generic frameworks where DocumentRoot points to /public).
 write_vhost() {
   local socket vhost http_redirect="" https_block="" cert_paths cert key waf_include=""
-  local waf_dir="/etc/apache2/litesoup-waf.d"
   socket="$(php_fpm_socket_for_user "${SITE_USER}" "${PHP_VERSION}")"
   vhost="/etc/apache2/sites-available/${DOMAIN}.conf"
   # Auto-detect WAF from existing config
-  if [ "${WAF_ENABLED:-0}" != "1" ] && [ -f "${waf_dir}/${DOMAIN}.conf" ]; then
+  if [ "${WAF_ENABLED:-0}" != "1" ] && [ -f "${WAF_DIR}/${DOMAIN}.conf" ]; then
     WAF_ENABLED=1
     log_info "site: 6G firewall detected (existing config) for ${DOMAIN}"
   fi
   if [ "${WAF_ENABLED:-0}" = "1" ]; then
-    mkdir -p "${waf_dir}"
-    local waf_file="${waf_dir}/${DOMAIN}.conf"
+    mkdir -p "${WAF_DIR}"
+    local waf_file="${WAF_DIR}/${DOMAIN}.conf"
     if [ -f "${REPO_ROOT}/templates/apache/waf-6g.conf" ]; then
       cp "${REPO_ROOT}/templates/apache/waf-6g.conf" "${waf_file}"
       chmod 644 "${waf_file}"
