@@ -117,16 +117,7 @@ main() {
   # ── Remove mode ──────────────────────────────────────────────────────────
   if [ "${REMOVE}" = "1" ]; then
     log_info "site-set-webhook: removing webhook for ${DOMAIN}..."
-    if systemctl is-active "${service_name}.service" &>/dev/null 2>&1; then
-      run_or_dryrun systemctl disable --now "${service_name}.service"
-    fi
-    if systemctl is-active "${service_name}.socket" &>/dev/null 2>&1; then
-      run_or_dryrun systemctl disable --now "${service_name}.socket"
-    fi
-    run_or_dryrun rm -f "${config_file}"
-    run_or_dryrun rm -f "/etc/systemd/system/${service_name}.service"
-    run_or_dryrun rm -f "/etc/systemd/system/${service_name}.socket"
-    run_or_dryrun systemctl daemon-reload
+    webhook_remove "${DOMAIN}"
     log_info "site-set-webhook: removed webhook for ${DOMAIN}"
     return 0
   fi
