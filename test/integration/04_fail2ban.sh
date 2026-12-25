@@ -46,32 +46,41 @@ expect_ban() {
 }
 
 # Addresses from the documentation ranges (RFC 5737).
-access_line() { # IP REQUEST USER_AGENT
-  printf '%s - - [%s] "%s HTTP/1.1" 200 1234 "-" "%s"\n' \
-    "$1" "$(date '+%d/%b/%Y:%H:%M:%S %z')" "$2" "$3"
+access_line() { # IP REQUEST USER_AGENT [STATUS]
+  printf '%s - - [%s] "%s HTTP/1.1" %s 1234 "-" "%s"\n' \
+    "$1" "$(date '+%d/%b/%Y:%H:%M:%S %z')" "$2" "${4:-200}" "$3"
 }
 
-for _ in $(seq 1 8); do
-  access_line 203.0.113.10 "POST /wp-login.php" "Mozilla/5.0"
-done >> "${LOG_DIR}/${DOMAIN}-ssl-access.log"
-access_line 203.0.113.20 "GET /" "Mozilla/3.0 (compatible; Indy Library)" \
-  >> "${LOG_DIR}/${DOMAIN}-ssl-access.log"
+{
+  # An admin: opens the login page often and logs in successfully (302). Written
+  # first, so it has been read by the time the bans below appear.
+  for _ in $(seq 1 25); do
+    access_line 203.0.113.50 "GET /wp-login.php" "Mozilla/5.0"
+    access_line 203.0.113.50 "POST /wp-login.php" "Mozilla/5.0" 302
+  done
+  # Ordinary traffic and a few failed logins stay below every threshold.
+  for _ in 1 2 3; do
+    access_line 203.0.113.40 "POST /wp-login.php" "Mozilla/5.0"
+  done
+  for _ in $(seq 1 20); do
+    access_line 203.0.113.10 "POST /wp-login.php" "Mozilla/5.0"
+  done
+  access_line 203.0.113.20 "GET /" "Mozilla/3.0 (compatible; Indy Library)"
+} >> "${LOG_DIR}/${DOMAIN}-ssl-access.log"
 for _ in $(seq 1 5); do
   printf '[%s] [authz_core:error] [pid 1:tid 1] [client 203.0.113.30:5000] AH01630: client denied by server configuration: /srv/x\n' \
     "$(date '+%a %b %d %H:%M:%S.000000 %Y')"
 done >> "${LOG_DIR}/${DOMAIN}-ssl-error.log"
-# Ordinary traffic and a few logins stay below every threshold.
-for _ in 1 2 3; do
-  access_line 203.0.113.40 "POST /wp-login.php" "Mozilla/5.0"
-done >> "${LOG_DIR}/${DOMAIN}-ssl-access.log"
 
 expect_ban wp-login       203.0.113.10
 expect_ban apache-badbots 203.0.113.20
 expect_ban apache-auth    203.0.113.30
-if in_firewall 203.0.113.40; then
-  echo "FAIL: normal visitor 203.0.113.40 was banned" >&2
-  exit 1
-fi
+for ip in 203.0.113.40 203.0.113.50; do
+  if in_firewall "${ip}"; then
+    echo "FAIL: normal visitor or admin ${ip} was banned" >&2
+    exit 1
+  fi
+done
 
 for jail in wp-login apache-badbots apache-auth; do
   fail2ban-client set "${jail}" unbanip 203.0.113.10 203.0.113.20 203.0.113.30 >/dev/null || true

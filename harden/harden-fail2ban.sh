@@ -153,7 +153,7 @@ EOF
 
   # 3. apache-auth jail — only if Apache log dir exists.
   #
-  # 🔴 Every jail that reads log FILES must set `backend = auto`. Ubuntu 24.04's
+  # 🔴 Every jail that reads log FILES must set `backend = polling`. Ubuntu 24.04's
   # defaults-debian.conf sets `backend = systemd` under [DEFAULT], which makes
   # fail2ban ignore `logpath`: the jail loads, reports a healthy status, and
   # never matches anything.
@@ -166,7 +166,7 @@ EOF
 [apache-auth]
 enabled = true
 port = http,https
-backend = auto
+backend = polling
 logpath = /var/log/apache2/*error.log
 maxretry = 5
 bantime = 3600
@@ -183,7 +183,7 @@ EOF
 [apache-badbots]
 enabled = true
 port = http,https
-backend = auto
+backend = polling
 logpath = /var/log/apache2/*access.log
 maxretry = 1
 bantime = 604800
@@ -193,14 +193,14 @@ EOF
     local BADBOTS_JAIL="${JAIL_DIR}/litesoup-apache-badbots.local"
     write_jail_if_changed "${BADBOTS_JAIL}" "${badbots_content}"$'\n'
 
-    # 3c. wp-login jail — catches wp-login.php brute-force that returns
-    #     200/302. The stock apache-auth jail only sees 401/403 auth failures
+    # 3c. wp-login jail — catches wp-login.php brute-force, where every failed
+    #     login returns 200. The stock apache-auth jail only sees 401/403 auth failures
     #     (error log), so it is BLIND to wp-login brute-force; this jail matches
     #     the access log instead. Managed filter + jail, idempotent.
     #
-    #     access.log is listed too because it always exists. With only the
-    #     *-ssl-access.log glob, a fresh box (no TLS site yet) has no matching
-    #     file and fail2ban refuses to start at all.
+    #     *access.log covers HTTP and HTTPS sites, and always matches Apache's
+    #     own access.log. With only the *-ssl-access.log glob, a fresh box (no
+    #     TLS site yet) has no matching file and fail2ban refuses to start.
     #
     #     Ban through the distro default (nftables), not a hardcoded iptables
     #     action: iptables only arrives with ufw, so on a --skip-hardening box
@@ -209,11 +209,12 @@ EOF
     local wp_login_filter_content
     wp_login_filter_content="$(cat <<'EOF'
 # /etc/fail2ban/filter.d/litesoup-wp-login.conf — managed by litesoup harden-fail2ban.sh.
-# Matches any GET/POST to /wp-login.php in the Apache combined access log.
-# Catches wp-login brute-force even when it returns 200/302 (not just 401/403).
+# Matches POST to /wp-login.php only (GET = admin opening login page / expired
+# session) and ignores 302 (successful login) so a real admin editing the site
+# is never banned. A failed login returns 200.
 [Definition]
-failregex = ^<HOST> -.*"(?:GET|POST) /wp-login\.php
-ignoreregex =
+failregex = ^<HOST> -[^"]*"POST /wp-login\.php[^"]*"
+ignoreregex = ^<HOST> -[^"]*"POST /wp-login\.php[^"]*" 302 \d+
 EOF
 )"
     write_jail_if_changed "${WP_LOGIN_FILTER}" "${wp_login_filter_content}"$'\n'
@@ -227,10 +228,9 @@ EOF
 enabled = true
 port = http,https
 filter = litesoup-wp-login
-backend = auto
-logpath = /var/log/apache2/access.log
-          /var/log/apache2/*-ssl-access.log
-maxretry = 8
+backend = polling
+logpath = /var/log/apache2/*access.log
+maxretry = 20
 findtime = 600
 bantime = 14400
 banaction = %(banaction_allports)s
