@@ -51,13 +51,13 @@ shellcheck -x -e SC1091 install/install-stack.sh install/lib/*.sh \
 
 # (c) Docker integration — minutes. Spins a real systemd container and
 #     runs install-stack + site create/delete end-to-end.
-./test/docker/run-integration.sh 01_install_stack.sh 02_site_create.sh 03_site_delete.sh 04_fail2ban.sh 06_laravel_git_webhook.sh
+./test/docker/run-integration.sh 01_install_stack.sh 02_site_create.sh 03_site_delete.sh 04_fail2ban.sh 06_laravel_git_webhook.sh 07_backup_restore.sh
 
 # The same on Ubuntu 26.04 (the default is 24.04):
-UBUNTU_VERSION=26.04 ./test/docker/run-integration.sh 01_install_stack.sh 02_site_create.sh 03_site_delete.sh 04_fail2ban.sh 06_laravel_git_webhook.sh
+UBUNTU_VERSION=26.04 ./test/docker/run-integration.sh 01_install_stack.sh 02_site_create.sh 03_site_delete.sh 04_fail2ban.sh 06_laravel_git_webhook.sh 07_backup_restore.sh
 ```
 
-CI runs these four scripts on both releases, so a change has to work on 24.04
+CI runs these scripts, except `06_laravel_git_webhook.sh`, on both releases, so a change has to work on 24.04
 and 26.04. A separate job installs PHP from the CloudPanel mirror on 24.04 and
 runs `05_migrate_php_repo.sh`. The 26.04 image uses `sudo-rs`, like a 26.04
 server.

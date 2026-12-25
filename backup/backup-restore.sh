@@ -147,15 +147,10 @@ main() {
     log_info "restore: extracting files to ${docroot}..."
 
     if [ "${DRY_RUN}" = "1" ]; then
-      log_info "[DRYRUN] would tar --zstd -xf ${archive} -C /"
+      log_info "[DRYRUN] would extract ${archive} into ${docroot}"
       log_info "[DRYRUN] would chown -R ${SITE_USER}:${SITE_USER} ${docroot}"
     else
-      # Archive was created with -C parent_dir basename, so extract from /
-      # restores the full path: /home/<user>/webapps/<domain>/
-      tar --zstd -xf "${archive}" -C / 2>/dev/null || {
-        log_error "restore: failed to extract files"
-        exit 1
-      }
+      backup_extract_archive "${archive}" "${docroot}" || exit 1
       chown -R "${SITE_USER}:${SITE_USER}" "${docroot}"
       log_info "restore: files restored and ownership fixed"
     fi

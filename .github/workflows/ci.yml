@@ -60,7 +60,7 @@ jobs:
       - uses: actions/checkout@v4
         with: { submodules: recursive }
       - name: Run all integration scripts in one container
-        run: ./test/docker/run-integration.sh 01_install_stack.sh 02_site_create.sh 03_site_delete.sh 04_fail2ban.sh
+        run: ./test/docker/run-integration.sh 01_install_stack.sh 02_site_create.sh 03_site_delete.sh 04_fail2ban.sh 07_backup_restore.sh
 
   # The CloudPanel fallback, then moving that box to packages.sury.org.
   php-repo-migration:
