@@ -72,11 +72,12 @@ Writes four managed jails:
   jail watching `/var/log/apache2/*error.log`, 5 retries, 1-hour ban.
 - `/etc/fail2ban/jail.d/litesoup-apache-badbots.local` — known scanner
   user agents in the access logs, 1 hit, 7-day ban.
-- `/etc/fail2ban/jail.d/litesoup-wp-login.local` — requests to
-  `/wp-login.php` in the HTTPS access logs, 8 in 10 minutes, 4-hour ban.
+- `/etc/fail2ban/jail.d/litesoup-wp-login.local` — failed logins (POST) on
+  `/wp-login.php` in the access logs, 20 in 10 minutes, 4-hour ban. Opening
+  the login page and successful logins do not count.
 
 The three Apache jails are skipped (with a warning) if Apache isn't
-installed yet. They set `backend = auto`; without it, Ubuntu's
+installed yet. They set `backend = polling`; without it, Ubuntu's
 default (`systemd`) makes fail2ban ignore the log files.
 
 Creating or changing a site reloads fail2ban so it watches the new logs.
