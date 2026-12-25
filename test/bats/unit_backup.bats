@@ -156,6 +156,48 @@ setup() {
   [[ "${output}" == *"litesoup backup-stagger"* ]]
 }
 
+# --- restoring files: archive and extract must agree on the paths ---
+
+# make_archive FOLDER -- back up a small site in webapps/FOLDER.
+make_archive() {
+  command -v zstd >/dev/null || skip "zstd not installed"
+  source "${REPO_ROOT}/backup/lib/common.sh"
+  SITE="${BATS_TEST_TMPDIR}/webapps/$1"
+  mkdir -p "${SITE}/wp-content/uploads" "${BATS_TEST_TMPDIR}/backup"
+  echo original > "${SITE}/wp-content/uploads/a.txt"
+  echo hidden > "${SITE}/.htaccess"
+  backup_archive "${SITE}" "${BATS_TEST_TMPDIR}/backup/files"
+  ARCHIVE="${BATS_TEST_TMPDIR}/backup/files.tar.zst"
+}
+
+@test "backup_extract_archive puts files back in the docroot" {
+  make_archive myapp
+  echo changed > "${SITE}/wp-content/uploads/a.txt"
+  rm "${SITE}/.htaccess"
+  backup_extract_archive "${ARCHIVE}" "${SITE}"
+  [ "$(cat "${SITE}/wp-content/uploads/a.txt")" = "original" ]
+  [ "$(cat "${SITE}/.htaccess")" = "hidden" ]
+  [ ! -e "${SITE}/myapp" ]
+}
+
+@test "backup_extract_archive restores into a docroot with another name" {
+  # Sites made before --name existed were stored under their domain.
+  make_archive example.com
+  mkdir "${BATS_TEST_TMPDIR}/webapps/myapp"
+  backup_extract_archive "${ARCHIVE}" "${BATS_TEST_TMPDIR}/webapps/myapp"
+  [ "$(cat "${BATS_TEST_TMPDIR}/webapps/myapp/wp-content/uploads/a.txt")" = "original" ]
+}
+
+@test "backup_extract_archive fails on a damaged archive or a missing docroot" {
+  make_archive myapp
+  run backup_extract_archive "${ARCHIVE}" "${BATS_TEST_TMPDIR}/webapps/none"
+  [ "${status}" -ne 0 ]
+  [[ "${output}" == *"docroot not found"* ]]
+  echo damaged > "${ARCHIVE}"
+  run backup_extract_archive "${ARCHIVE}" "${SITE}"
+  [ "${status}" -ne 0 ]
+}
+
 # --- notify.sh: sanity check ---
 
 @test "notify.sh sources without error" {

@@ -23,6 +23,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **`backup-restore.sh` did not restore a site's files.** It wrote them to
+  `/<site>` instead of the site's folder and still reported COMPLETE; the database
+  was restored. Existing backups are fine and restore correctly with this version.
+  A damaged archive is now refused before any file is written.
+  **If you ran a restore before:** check for a leftover `/<site>` folder. It holds
+  a copy of the site, with the passwords in `wp-config.php`, so delete it.
+  (`backup/backup-restore.sh`, `backup/lib/common.sh`)
+
 - **Re-running `site-create.sh --framework=laravel` finishes a new project that
   stopped half way.** It reported success but left out the Composer packages and the
   database login. (`site/site-create.sh`)
