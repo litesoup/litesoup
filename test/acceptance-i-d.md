@@ -83,7 +83,7 @@ sudo certbot certificates                              # confirms LE cert is reg
 sudo systemctl status certbot.timer                    # auto-renewal armed
 ```
 
-For codetot-internal: `sg10.codetot.org` is a real public hostname suitable for this. After Plan I.D ships, that's the natural live-LE acceptance target.
+A test server with a public hostname is suitable for this. After Plan I.D ships, that's the natural live-LE acceptance target.
 
 ## Run history
 

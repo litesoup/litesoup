@@ -385,7 +385,7 @@ EOF
       local i
       for i in 1 2 3 4 5 6; do
         sleep 2
-        # Robust check (sg11 incident): service active AND port owned by the
+        # Robust check (web-2 incident): service active AND port owned by the
         # ssh.service MainPID with no orphaned sshd. A naive `pgrep sshd` +
         # `ss | grep :port` passes falsely when an orphan holds the port while
         # the service is failed — exactly the lockout we saw.

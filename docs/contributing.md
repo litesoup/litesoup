@@ -100,7 +100,7 @@ Every script in this repo follows the same shape. New scripts should too.
 |-------------|--------|-----------------------------|--------------------------------------------------------|
 | Unit        | bats   | `test/bats/`                | New helper function or pure logic                      |
 | Integration | docker | `test/integration/`         | New install-stack stage or `site-*` script             |
-| Acceptance  | shell  | `test/acceptance-*-run.sh`  | New plan or release; run on real Ubuntu (sg10.codetot.org) |
+| Acceptance  | shell  | `test/acceptance-*-run.sh`  | New plan or release; run on a real Ubuntu server |
 
 Bats tests should source `install/lib/common.sh` in a subshell and assert
 on observable behavior — see `test/bats/unit_common.bats` for the style.
@@ -162,7 +162,7 @@ Before opening a PR:
       heading if you're cutting a release).
 - [ ] `VERSION` is bumped per semver if this is a release PR.
 - [ ] For any change that affects `install-stack.sh` or anything it sources:
-      run `test/acceptance-*-run.sh` on `sg10.codetot.org` (or another real
+      run `test/acceptance-*-run.sh` on a test server (or another real
       Ubuntu host) and paste the result in the PR. Docker can't see
       everything — see [Real-Ubuntu acceptance findings](../notes/) for why.
 

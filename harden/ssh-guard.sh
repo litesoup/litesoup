@@ -43,7 +43,7 @@ main() {
     systemctl start ssh.service 2>/dev/null || true
   fi
 
-  # 3. Assert sshd is healthy on the configured port. Robust check (sg11
+  # 3. Assert sshd is healthy on the configured port. Robust check (web-2
   #    incident): the port must be owned by ssh.service's MainPID with NO
   #    orphaned sshd. A naive `ss | grep sshd` passes falsely when an orphan
   #    holds the port while the service is failed — exactly the lockout we saw.

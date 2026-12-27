@@ -83,7 +83,7 @@ ACCEPTANCE: PASS
 Per `memory/project_real_acceptance_findings.md`, container-only acceptance
 is not sufficient — bats+Docker have repeatedly missed bugs that only
 surface on a real Ubuntu host. Before tagging v0.5.0, run the same harness
-against `sg10.codetot.org` (or any clean Ubuntu 24.04 VPS / Multipass VM):
+against a test server (any clean Ubuntu 24.04 VPS / Multipass VM):
 
 ```bash
 # On the target host (root or sudo), from a clean checkout:
@@ -113,7 +113,7 @@ sudo -H -u litesoup wp redis enable
 sudo -H -u litesoup wp redis status
 ```
 
-For codetot-internal: `sg10.codetot.org` is the canonical real-Ubuntu
+A clean server with a public hostname is the canonical real-Ubuntu
 acceptance target (see existing `acceptance-i-c.md` / `acceptance-i-d.md`
 for the same workflow).
 
@@ -125,7 +125,7 @@ Pending. The harness above is committed but has not yet been executed
 inside this PR cycle. Will be run before the v0.5.0 release commit and
 the log committed to `test/acceptance-i-f.log` (gitignored).
 
-### 2026-05-02 — sg10 real-Ubuntu run
+### 2026-05-02 — web-1 real-Ubuntu run
 
 Pending. Required before v0.5.0 ships per
 `memory/project_real_acceptance_findings.md`.
