@@ -32,7 +32,7 @@ load test_helper
   # config until reloaded. Without the reload the _default_:443 catch-all never
   # takes effect and port 443 answers PLAIN HTTP — every https:// request fails
   # with "wrong version number"/000 while `ss -tlnp` still shows *:443 listening
-  # and `a2query -m ssl` is enabled, so it looks healthy. Caught on vn19 (2026-11).
+  # and `a2query -m ssl` is enabled, so it looks healthy. Caught on web-5 (2026-11).
   local enable_line reload_line
   enable_line="$(grep -n 'a2ensite 000-default.conf' "${REPO_ROOT}/install/install-stack.sh" | head -1 | cut -d: -f1)"
   reload_line="$(grep -n 'systemctl reload apache2' "${REPO_ROOT}/install/install-stack.sh" | head -1 | cut -d: -f1)"

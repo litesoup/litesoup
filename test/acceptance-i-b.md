@@ -59,7 +59,7 @@ To validate on a real Ubuntu host:
 ```bash
 # Multipass (macOS):
 multipass launch 24.04 -n litesoup-ib --cpus 2 --memory 4G --disk 10G
-multipass mount /Users/khoipro/Projects/litesoup litesoup-ib:/litesoup
+multipass mount "$PWD" litesoup-ib:/litesoup
 multipass exec litesoup-ib -- bash -lc 'cd /litesoup && sudo bash test/acceptance-i-b-run.sh'
 
 # Or any Ubuntu 24.04 VPS / GitHub Actions ubuntu-latest runner.

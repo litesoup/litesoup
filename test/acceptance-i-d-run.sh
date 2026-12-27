@@ -6,13 +6,13 @@
 # Validates the --tls=self-signed path end-to-end (HTTPS 200 + HTTP 301 redirect)
 # plus the existing multi-PHP behavior. The --tls=letsencrypt path needs a real
 # public hostname pointing at the test box; reviewer should run that on a real
-# Ubuntu host (sg10.codetot.org / VPS / Multipass) -- see test/acceptance-i-d.md.
+# Ubuntu host (VPS / Multipass) -- see test/acceptance-i-d.md.
 
 set -Eeuo pipefail
 
-LOG="${1:-/Users/khoipro/Projects/litesoup/test/acceptance-i-d.log}"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+LOG="${1:-${REPO}/test/acceptance-i-d.log}"
 CTR="litesoup-id"
-REPO="/Users/khoipro/Projects/litesoup"
 
 exec >"${LOG}" 2>&1
 

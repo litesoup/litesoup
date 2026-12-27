@@ -32,7 +32,7 @@ Each backup is stored at `/home/<user>/backups/<domain>/<timestamp>/`.
 
 Since v0.11.0, backups use **zstd** as the default compression instead of
 gzip — it is ~2x faster on SQL dumps and ~12x faster on media with equal or
-better ratios (benchmarked on sg10, 2026-08-29 — team-rd #17):
+better ratios (benchmarked on web-1, 2026-08-29):
 
 | Artifact | Command | Output |
 |----------|---------|--------|
