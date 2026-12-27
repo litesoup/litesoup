@@ -235,8 +235,9 @@ main() {
   log_info "stage 8/${total_stages}: memcached"
   ensure_memcached
 
-  # site-create.sh schedules wp-cron with `crontab`; minimal images lack it.
-  run_or_dryrun ensure_pkgs cron
+  # The site scripts schedule wp-cron and clone repositories; minimal images lack both.
+  run_or_dryrun ensure_pkgs cron git
+  run_or_dryrun systemctl enable --now cron
 
   log_info "stage 9/${total_stages}: composer"
   if ! command -v composer &>/dev/null; then
