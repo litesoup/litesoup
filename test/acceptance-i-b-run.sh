@@ -5,9 +5,9 @@
 
 set -Eeuo pipefail
 
-LOG="${1:-/Users/khoipro/Projects/litesoup/test/acceptance-i-b.log}"
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+LOG="${1:-${REPO}/test/acceptance-i-b.log}"
 CTR="litesoup-ib"
-REPO="/Users/khoipro/Projects/litesoup"
 
 exec >"${LOG}" 2>&1
 

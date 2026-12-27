@@ -6,6 +6,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Security
+
+- **`harden/fix-fail2ban-fleet.sh` no longer adds fixed addresses to fail2ban's
+  `ignoreip`.** The `jail.local` it creates now ignores only the server itself; pass
+  your own servers with `EXTRA_IGNOREIP="203.0.113.10"`. **If you ran it on a server
+  that had no `jail.local`,** remove the addresses you do not know from `ignoreip` in
+  `/etc/fail2ban/jail.local`, then run `fail2ban-client reload`.
+
 ### Fixed
 
 - **The CI integration harness swallowed every failure — jobs reported SUCCESS
@@ -71,7 +79,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   references the snakeoil cert, so configtest would fail otherwise), then
   `apache2ctl configtest` → `systemctl reload apache2` → a local
   `curl -sk https://127.0.0.1/` probe that logs an error if the code is still `000`.
-  Caught on vn19 (2026-11) during a fresh install. (`install/install-stack.sh`)
+  Caught on web-5 (2026-11) during a fresh install. (`install/install-stack.sh`)
 - **`cloudflare-realip.conf` was generated with the last IPv4 range glued onto the
   first IPv6 range.** Both `cloudflare.com/ips-v4|v6` endpoints return a body with no
   trailing newline, so piping them back-to-back produced
@@ -79,7 +87,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   `apache2ctl configtest` then failed (`RemoteIP: Error parsing IP`) and — because the
   reload was gated behind the test — the module appeared enabled while the config was
   never loaded. Added an explicit `echo` after each fetch plus `tr -d '\r'`. Caught on
-  sg14 during the fleet-wide mod_remoteip rollout. (`install/lib/apache.sh`)
+  web-3 during the fleet-wide mod_remoteip rollout. (`install/lib/apache.sh`)
 
 ### Added
 
@@ -96,14 +104,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 
 - **Backup auto-install hook no longer fails with `ensure_pkgs: command not found`**
-  (vn14 incident 2026-09-07). `backup/lib/common.sh` sourced only
+  (web-4 incident 2026-09-07). `backup/lib/common.sh` sourced only
   `install/lib/common.sh` + `notify.sh`, but `ensure_pkgs` lives in
   `install/lib/apt.sh` — so when s3cmd (or zstd) was missing, the backup
   crashed instead of auto-installing it. `common.sh` now sources `apt.sh`, and
   `backup-install.sh` deploys `apt.sh` alongside `notify.sh`. (`backup/lib/common.sh`,
   `backup/backup-install.sh`)
 - **File archive no longer fails with `file changed as we read it` (tar exit 1)
-  when a page cache is actively written** (vn14 incident 2026-09-07). New
+  when a page cache is actively written** (web-4 incident 2026-09-07). New
   `backup/backup-exclude-global.txt` excludes regenerable W3TC runtime
   (`wp-content/cache`, `object-cache.php`, `advanced-cache.php`, `w3tc-config`);
   `backup-install.sh` deploys it. Also hardened the exclude-file reader to
@@ -130,7 +138,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 
 - **harden-ssh / ssh-guard no longer report "healthy" when an orphaned sshd
-  holds the SSH port** (sg11 incident 2026-09-01). A stale sshd detached from
+  holds the SSH port** (web-2 incident 2026-09-01). A stale sshd detached from
   systemd could keep the port bound while `ssh.service` was failed, resetting
   every handshake — and the naive `ss -tlnp | grep sshd` check passed falsely
   because the orphan *is* listening. `assert_ssh_healthy` now requires the
@@ -144,7 +152,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - **Backups now use zstd as the default compression** instead of gzip —
   `database.sql.zst` (`wp db export - | zstd -8`) and `files.tar.zst`
   (`tar cf - | zstd -1`). ~2x faster on SQL, ~12x faster on media with equal
-  or better ratios (benchmarked on sg10, 2026-08-29 — team-rd #17). Archives
+  or better ratios (benchmarked on web-1, 2026-08-29). Archives
   are verified after creation (`zstd -t`, `CREATE TABLE` presence for DB).
   `zstd` is installed during `install-stack.sh` (backup stage) and on-demand
   by the backup/restore scripts. Restore/list handle the `.zst` format.
@@ -392,7 +400,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [0.9.1] - 2026-07-15
 
-Bug fixes discovered during Laravel (TSTT) deployment on jp1.
+Bug fixes discovered during a Laravel deployment.
 
 ### Fixed
 
@@ -601,9 +609,9 @@ New `docs/` folder served via GitHub Pages at
   default heredoc — they're opt-in flags). Operators reading install logs
   no longer see misleading "PermitRootLogin no" claims.
 
-### Verified on sg10.codetot.org (real Ubuntu 24.04 acceptance)
+### Verified on web-1.example.com (real Ubuntu 24.04 acceptance)
 
-Re-installed v0.7.1 stack on a freshly-rebuilt sg10 droplet:
+Re-installed v0.7.1 stack on a freshly-rebuilt web-1 droplet:
 
 - All 14 install-stack stages PASS in ~4 min wall-clock
 - `LITESOUP_PPA_FORCE_MIRROR=cloudpanel` env var fast-path correctly
@@ -672,7 +680,7 @@ under v0.7.1 will REWRITE `/etc/ssh/sshd_config.d/52-litesoup-harden.conf`
 with the gentler default — which means **password SSH and root SSH that you
 previously disabled will be re-enabled** (subject to whatever the lower-numbered
 sshd_config.d/ files say). This is intentional: the v0.7.0 default broke a
-real workflow (couldn't run install-stack on `sg10.codetot.org` because it
+real workflow (couldn't run install-stack on `web-1.example.com` because it
 would have locked the operator out). If your security posture depends on the
 stricter setting, pass the opt-in flags every time.
 
@@ -987,7 +995,7 @@ First green CI on any branch since the v0.3.0 / Plan I.D merge.
   `install/lib/apt.sh` `ensure_ppa()` now probes apt-get update for our
   specific URI after `add-apt-repository` succeeds, and dispatches to a
   per-PPA mirror when the URI fails to fetch. Previously: GitHub Actions
-  ubuntu-24.04 runners and DO Singapore VPSes (incl. sg10.codetot.org)
+  ubuntu-24.04 runners and DO Singapore VPSes (incl. web-1.example.com)
   couldn't reach `ppa.launchpadcontent.net:443` (TLS handshake failure
   / 503 / connection timed out); apt-get update returned 0 with
   warnings, then the next apt-get install died with "Unable to locate
@@ -1022,7 +1030,7 @@ First green CI on any branch since the v0.3.0 / Plan I.D merge.
   only referenced as dep names) to filter to packages with a real
   Candidate before invoking `apt_install`.
 
-  End-to-end verified on sg10.codetot.org (Ubuntu 24.04.4 LTS, DO
+  End-to-end verified on web-1.example.com (Ubuntu 24.04.4 LTS, DO
   Singapore, launchpad genuinely blocked): all 8 install-stack stages
   PASS, php8.2-fpm + 12 standard extensions installed from CloudPanel
   mirror, php8.2-imagick + php8.2-redis correctly skipped with
@@ -1166,7 +1174,7 @@ for the full rationale and recommended plugin list.
   salts, and a `site-create.sh` re-run does NOT rotate the salt.
 - `test/acceptance-i-f-run.sh` + `test/acceptance-i-f.md` — full local
   container acceptance harness plus the real-Ubuntu run procedure
-  (`sg10.codetot.org`) required per
+  (`web-1.example.com`) required per
   `memory/project_real_acceptance_findings.md`.
 
 ### Changed
@@ -1203,7 +1211,7 @@ between its BEGIN/END markers.
 
 ## [0.4.1] - 2026-05-02
 
-Bugfix release. Two issues caught by the v0.4.0 acceptance run on real Ubuntu (`sg10.codetot.org`).
+Bugfix release. Two issues caught by the v0.4.0 acceptance run on real Ubuntu (`web-1.example.com`).
 
 ### Fixed
 
@@ -1216,7 +1224,7 @@ Bugfix release. Two issues caught by the v0.4.0 acceptance run on real Ubuntu (`
 
 ### Acknowledged false positive (closed)
 
-- litesoup/litesoup#10 (pool template missing `log_errors`): the `php_admin_flag[log_errors] = on` line IS present in the template at line 22 and renders correctly. The reason `/home/<user>/.logs/php<v>-fpm.error.log` didn't exist on sg10 was that PHP had no fatal error to log — WordPress's 500 was an application-level HTML response. Issue closed.
+- litesoup/litesoup#10 (pool template missing `log_errors`): the `php_admin_flag[log_errors] = on` line IS present in the template at line 22 and renders correctly. The reason `/home/<user>/.logs/php<v>-fpm.error.log` didn't exist on web-1 was that PHP had no fatal error to log — WordPress's 500 was an application-level HTML response. Issue closed.
 
 [0.4.1]: https://github.com/litesoup/litesoup/releases/tag/v0.4.1
 
