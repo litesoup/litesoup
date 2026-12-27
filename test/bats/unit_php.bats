@@ -118,6 +118,23 @@ cli_default_case() {
   assert_output --partial "php8.4-memcached"
 }
 
+@test "disable_vendor_php_pools keeps the pools of site users" {
+  # Running the installer again used to take down every site with its own user.
+  PHP_ETC_DIR="${BATS_TEST_TMPDIR}/etc"
+  local d="${PHP_ETC_DIR}/8.3/fpm/pool.d"
+  mkdir -p "${d}"
+  touch "${d}"/{www,default,global,litesoup-php8.3,client-php8.3,my-client-php8.3}.conf
+  systemctl() { echo "systemctl $*"; }
+  DRY_RUN=0 run -0 disable_vendor_php_pools 8.3
+  [ -f "${d}/client-php8.3.conf" ]
+  [ -f "${d}/my-client-php8.3.conf" ]
+  [ -f "${d}/litesoup-php8.3.conf" ]
+  [ -f "${d}/global.conf" ]
+  [ -f "${d}/www.conf.disabled" ]
+  [ -f "${d}/default.conf.disabled" ]
+  assert_output --partial "systemctl reload php8.3-fpm"
+}
+
 # ini_sandbox -- a php.ini as CloudPanel writes it, plus a self-compiled module.
 ini_sandbox() {
   PHP_ETC_DIR="${BATS_TEST_TMPDIR}/etc"

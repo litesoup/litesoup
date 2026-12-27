@@ -35,6 +35,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   fails to import, no longer prints the Redis password, and finds the table prefix of
   WooCommerce sites without `--table-prefix`. (`site/site-import.sh`)
 
+- **Running `install-stack.sh` or `migrate-php-repo.sh` again no longer takes down
+  sites that have their own user.** Both disabled the PHP pool of every user except
+  `litesoup`, and those sites returned 503. Update litesoup before you run either
+  script on a server with such sites. **If it already happened:** rename
+  `/etc/php/<version>/fpm/pool.d/<user>-php<version>.conf.disabled` back to `.conf`
+  and run `systemctl reload php<version>-fpm`. (`install/lib/php.sh`)
+
 - **Scheduled posts and tasks run again after a reboot.** The WP-Cron runner kept its
   lock in `/run/locks`, which is gone after every restart, so it skipped every run and
   reported no error. **Affected servers:** all that were restarted since their sites

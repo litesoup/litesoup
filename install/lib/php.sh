@@ -219,17 +219,17 @@ disable_vendor_php_pools() {
   #     ([default] pool, runs as www-data on TCP 127.0.0.1:17000 with
   #     pm.max_children=250 -- same security/resource hole, just renamed)
   # Disable any *.conf in pool.d/ that doesn't belong to litesoup, regardless
-  # of vendor naming. Files we manage are litesoup-php<version>.conf.
-  local pool_dir="/etc/php/${v}/fpm/pool.d"
+  # of vendor naming. Files we manage are <user>-php<version>.conf.
+  local pool_dir="${PHP_ETC_DIR}/${v}/fpm/pool.d"
   local disabled_any=0
   if [ "${DRY_RUN}" = "1" ]; then
-    log_info "[DRYRUN] would disable any non-litesoup *.conf in ${pool_dir}"
+    log_info "[DRYRUN] would disable vendor pools (not <user>-php${v}.conf) in ${pool_dir}"
   elif [ -d "${pool_dir}" ]; then
     local pool_file
     while IFS= read -r -d '' pool_file; do
       local base="${pool_file##*/}"
       case "${base}" in
-        litesoup-*) continue ;;          # ours, leave alone
+        *"-php${v}.conf") continue ;;    # ours: one pool per site user
         global.conf)                     # CloudPanel ships this -- it's the
           # [global] section, not a pool. Leave alone (master fpm needs it).
           continue ;;
