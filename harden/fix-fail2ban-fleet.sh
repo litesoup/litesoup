@@ -14,12 +14,15 @@
 #
 # Usage: ssh root@<ip> 'bash -s' < fix-fail2ban-fleet.sh
 #        FORCE_4XXSCAN=0 to skip step 5, DRY_RUN=1 to only print.
+#        EXTRA_IGNOREIP="203.0.113.10 203.0.113.11" lists your own servers, for step 4:
+#        ssh root@<ip> 'EXTRA_IGNOREIP="203.0.113.10" bash -s' < fix-fail2ban-fleet.sh
 set -u
 JD=/etc/fail2ban/jail.d
 FD=/etc/fail2ban/filter.d
 STAMP=$(date +%Y%m%d%H%M)
 BK="/root/fail2ban-backup-$STAMP"
 DRY=${DRY_RUN:-0}
+EXTRA_IGNOREIP=${EXTRA_IGNOREIP:-}
 CHANGED=0
 say() { echo "$@"; }
 do_run() { if [ "$DRY" = 1 ]; then echo "    [dry-run] $*"; else "$@"; fi; }
@@ -84,11 +87,11 @@ done
 # ---- 3. jail.local: must exist (ignoreip is load-bearing)
 if [ ! -f /etc/fail2ban/jail.local ]; then
   if [ "$DRY" = 1 ]; then echo "    [dry-run] create jail.local"; else
-    cat > /etc/fail2ban/jail.local <<'EOF'
+    cat > /etc/fail2ban/jail.local <<EOF
 # /etc/fail2ban/jail.local — fleet default (litesoup). Kept separate from the managed
 # jail.d/litesoup-*.local files so re-running harden-fail2ban.sh is safe.
 [DEFAULT]
-ignoreip = 127.0.0.1/8 ::1 185.143.228.150 216.108.231.51 64.235.43.190 64.235.61.222
+ignoreip = 127.0.0.1/8 ::1${EXTRA_IGNOREIP:+ $EXTRA_IGNOREIP}
 bantime = 3600
 findtime = 600
 maxretry = 5

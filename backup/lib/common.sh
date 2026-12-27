@@ -94,7 +94,7 @@ backup_docroot() {
 # backup_archive SRCDIR DEST — creates SRCDIR/DEST.tar.zst (zstd-compressed).
 # Media (already-compressed jpg/png) barely compresses with any tool, so we
 # use zstd -1: ~12x faster than gzip -6 with the same ratio (benchmarked on
-# sg10, 2026-08-29 — team-rd #17).
+# web-1, 2026-08-29).
 # Skips patterns listed in a global exclude file if present.
 backup_archive() {
   local srcdir="${1:?backup_archive: srcdir required}"
@@ -155,7 +155,7 @@ backup_extract_archive() {
 
 # backup_dump_db DOMAIN DEST — uses wp-cli to export the site's database and
 # compress it with zstd -8 (2x faster + ~40% smaller than gzip -6 on SQL text;
-# benchmarked on sg10, 2026-08-29 — team-rd #17).
+# benchmarked on web-1, 2026-08-29).
 # DEST/database.sql.zst is created with mode 0600 owned by root.
 # Discovers docroot via backup_docroot(), then runs:
 #   sudo -u SITE_USER wp --path=DOCROOT db export - | zstd -8 > DEST/database.sql.zst

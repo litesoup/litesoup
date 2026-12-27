@@ -39,7 +39,7 @@ require_root() {
 
 # --- SSH orphaned-sshd detection helpers -----------------------------------
 # Guard against the "orphaned sshd holds the port while ssh.service is failed"
-# failure (sg11 incident 2026-09-01): a stale sshd detached from systemd keeps
+# failure (web-2 incident 2026-09-01): a stale sshd detached from systemd keeps
 # the SSH port bound and resets every handshake, while `ss -tlnp | grep sshd`
 # still matches it — so naive "is something listening?" checks pass falsely.
 

@@ -52,7 +52,7 @@ ensure_cloudflare_realip() {
     # NOTE: both endpoints return a body with NO trailing newline. Without the
     # explicit `echo` the last v4 range glues onto the first v6 line
     # ("RemoteIPTrustedProxy 131.0.72.0/22RemoteIPTrustedProxy 2400:cb00::/32")
-    # and apache2ctl configtest fails with "Error parsing IP". Caught on sg14.
+    # and apache2ctl configtest fails with "Error parsing IP". Caught on web-3.
     curl -fsS https://www.cloudflare.com/ips-v4 2>/dev/null | tr -d '\r' \
       | sed '/^$/d; s|^|RemoteIPTrustedProxy |'
     echo

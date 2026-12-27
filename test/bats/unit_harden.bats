@@ -3,7 +3,7 @@
 # (detect_ssh_port, ufw_rule_present, ufw_is_active) since the bulk of
 # each script is shell-out to ufw / fail2ban-client / apt which can't be
 # meaningfully unit-tested without a real Ubuntu host (covered by the
-# integration job + sg10 acceptance instead).
+# integration job + web-1 acceptance instead).
 
 load test_helper
 
@@ -439,7 +439,7 @@ EOF
   ! grep -q -- '--shell /usr/sbin/nologin' "${REPO_ROOT}/install/lib/users.sh"
 }
 
-# --- orphaned-sshd detection (sg11 incident 2026-09-01) ---
+# --- orphaned-sshd detection (web-2 incident 2026-09-01) ---
 # A stale sshd detached from systemd can hold the SSH port while ssh.service is
 # failed; a naive `ss | grep sshd` check passes falsely. assert_ssh_healthy must
 # require the port be owned by the service MainPID with no orphans.
@@ -463,7 +463,7 @@ SH
   chmod +x "${dir}/systemctl" "${dir}/ss"
 }
 
-@test "assert_ssh_healthy detects orphaned sshd holding the port (sg11 case)" {
+@test "assert_ssh_healthy detects orphaned sshd holding the port (web-2 case)" {
   local tmpdir
   tmpdir="$(mktemp -d)"
   # ssh.service active, MainPID=100, but port 2018 held by orphan PID 999.

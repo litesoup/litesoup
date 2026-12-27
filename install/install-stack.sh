@@ -379,7 +379,7 @@ main() {
     # block never takes effect, so port 443 serves PLAIN HTTP and every https://
     # request fails with `curl: (35) ... wrong version number` (HTTP 000) while
     # `ss -tlnp` still shows Apache listening on *:443 and `a2query -m ssl` is
-    # `enabled` — so it looks healthy. Caught on vn19 (2026-11) right after a
+    # `enabled` — so it looks healthy. Caught on web-5 (2026-11) right after a
     # fresh install.
     if [ "${DRY_RUN:-0}" != "1" ]; then
       if apache2ctl configtest 2>/dev/null; then

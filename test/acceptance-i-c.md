@@ -48,4 +48,4 @@ ACCEPTANCE: PASS
 
 Pending. Per user direction acceptance is deferred to a separate test pass after the plan stack lands. Same caveat as `acceptance-i-d.md`: macOS Docker Desktop has historically had network issues with this harness; CI runners and any real Ubuntu host run it cleanly.
 
-For codetot-internal: `sg10.codetot.org` is a real public hostname suitable for end-to-end including the `--tls=letsencrypt` flow that lands in Plan I.D.
+A test server with a public hostname is suitable for end-to-end including the `--tls=letsencrypt` flow that lands in Plan I.D.
