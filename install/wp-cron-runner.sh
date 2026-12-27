@@ -17,9 +17,11 @@ if [ ! -f "${WEBROOT}/wp-config.php" ]; then
   echo "$(date '+%F %T') ERROR: not a WP site: ${SITE}" >> /var/log/wp-cron/error.log
   exit 1
 fi
-LOCK="/run/locks/wp-cron-${SITE}.lock"
+# Next to the log, not in /run: that is emptied at every boot, and without the
+# lock file no event would run again.
+LOCK="/var/log/wp-cron/.${SITE}.lock"
 LOG="/var/log/wp-cron/${SITE}.log"
-exec 9>"${LOCK}"
+exec 9>"${LOCK}" || { echo "$(date '+%F %T') ERROR: cannot open ${LOCK}" >> "${LOG}"; exit 1; }
 flock -n 9 || { echo "$(date '+%F %T') skipped (previous run active)" >> "${LOG}"; exit 0; }
 echo "===== $(date '+%F %T') =====" >> "${LOG}"
 /usr/local/bin/wp --path="${WEBROOT}" cron event run --due-now >> "${LOG}" 2>&1

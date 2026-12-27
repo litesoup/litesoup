@@ -108,6 +108,16 @@ cli_default_case() {
   refute_output --partial "OPTIONAL: php8.3-imagick php8.3-redis"
 }
 
+@test "ensure_php_fpm installs the memcached extension" {
+  ensure_php_repo() { :; }
+  ensure_pkgs() { :; }
+  is_pkg_installed() { return 1; }
+  ensure_pkgs_optional() { echo "OPTIONAL: $*"; }
+  php_extension_dir() { echo "${BATS_TEST_TMPDIR}"; }
+  DRY_RUN=1 run -0 ensure_php_fpm "8.4"
+  assert_output --partial "php8.4-memcached"
+}
+
 # ini_sandbox -- a php.ini as CloudPanel writes it, plus a self-compiled module.
 ini_sandbox() {
   PHP_ETC_DIR="${BATS_TEST_TMPDIR}/etc"

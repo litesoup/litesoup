@@ -149,9 +149,9 @@ sudo bash site/site-import.sh --name=example --domain=example.com \
   --table-prefix=wp_ --tls=letsencrypt --email=ops@example.com
 ```
 
-Pass `--table-prefix`. Without it the script guesses from the first table in the
-dump, and guesses wrong when that name has more than one underscore, such as
-WooCommerce's `wp_actionscheduler_actions`.
+The script reads the table prefix from the dump. Pass `--table-prefix` to set it
+yourself. Leave `wp-config.php` out of the repository: if there is one, the script
+keeps its database login, which belongs to the old server.
 
 If the files are not in Git, create the site and copy them: see
 [Moving from Ubuntu 24.04 to 26.04](install.md#moving-from-ubuntu-2404-to-2604).

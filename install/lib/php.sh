@@ -104,13 +104,13 @@ EOF
 #        of these are missing from the configured apt sources.
 # OPTIONAL = best-effort. Skipped with a log_warn when not resolvable: WP Redis
 #        Object Cache then uses its bundled Predis client, and image processing
-#        uses GD (already in CORE). CloudPanel builds have both inside
+#        uses GD (already in CORE). CloudPanel builds have all three inside
 #        php8.x-fpm, loaded from php.ini; there they are left alone.
 PHP_EXTENSIONS_CORE=(
   fpm cli common opcache mysql mbstring xml curl gd zip intl bcmath soap
 )
 PHP_EXTENSIONS_OPTIONAL=(
-  imagick redis
+  imagick redis memcached
 )
 
 # Resolve the litesoup repo root (works whether sourced from install-stack.sh or
