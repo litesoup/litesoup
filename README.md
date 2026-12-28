@@ -4,7 +4,7 @@
 
 [![CI](https://github.com/litesoup/litesoup/actions/workflows/ci.yml/badge.svg)](https://github.com/litesoup/litesoup/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/litesoup/litesoup)](https://github.com/litesoup/litesoup/releases/latest)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 One bash script turns a fresh **Ubuntu 24.04 or 26.04** box into a production-ready WordPress host:
 
@@ -80,4 +80,4 @@ Quick links:
 
 ## License
 
-[MIT](LICENSE) — use it, fork it, ship it. No tracking, no telemetry, no upsell.
+[Apache 2.0](LICENSE) — use it, fork it, ship it. No tracking, no telemetry, no upsell.

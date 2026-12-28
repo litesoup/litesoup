@@ -29,6 +29,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **The README and the docs name the right license, Apache 2.0.** They said MIT, but the
+  `LICENSE` file has been Apache 2.0 since the first commit. (`README.md`,
+  `docs/index.md`)
+
 - **`site-import.sh` works again.** It stopped at `--tls=letsencrypt` and
   `--tls=self-signed`, could not log in to the database that `install-stack.sh` set
   up, and stopped after `wp-config.php` was written. It now also shows why a dump
