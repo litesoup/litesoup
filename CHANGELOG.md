@@ -14,7 +14,214 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   that had no `jail.local`,** remove the addresses you do not know from `ignoreip` in
   `/etc/fail2ban/jail.local`, then run `fail2ban-client reload`.
 
+- **A second SFTP user no longer removes the first one's restriction.** All users
+  shared one sshd file, so `harden-sftp.sh` (also run by `site-create-user.sh`)
+  replaced the block of the user before, who could then log in to a shell. Each user
+  now has their own file, and the user in the old file is moved. **Affected
+  servers:** those with two or more users made by `site-create-user.sh`. Run
+  `harden-sftp.sh --user=NAME --no-ssh` for each SFTP user; it also names users who
+  have lost their restriction. (`harden/harden-sftp.sh`, `site/site-user-list.sh`)
+
+- **The webhook listener limits what requests without a valid signature can use:** 8
+  connections at a time, 30 seconds and 10 MB per request. A request with no
+  signature or token is refused before its body is read.
+  (`site/site-set-webhook.sh`)
+
 ### Fixed
+
+- **The README and the docs name the right license, Apache 2.0.** They said MIT, but the
+  `LICENSE` file has been Apache 2.0 since the first commit. (`README.md`,
+  `docs/index.md`)
+
+- **`site-import.sh` works again.** It stopped at `--tls=letsencrypt` and
+  `--tls=self-signed`, could not log in to the database that `install-stack.sh` set
+  up, and stopped after `wp-config.php` was written. It now also shows why a dump
+  fails to import, no longer prints the Redis password, and finds the table prefix of
+  WooCommerce sites without `--table-prefix`. (`site/site-import.sh`)
+
+- **Running `install-stack.sh` or `migrate-php-repo.sh` again no longer takes down
+  sites that have their own user.** Both disabled the PHP pool of every user except
+  `litesoup`, and those sites returned 503. Update litesoup before you run either
+  script on a server with such sites. **If it already happened:** rename
+  `/etc/php/<version>/fpm/pool.d/<user>-php<version>.conf.disabled` back to `.conf`
+  and run `systemctl reload php<version>-fpm`. (`install/lib/php.sh`)
+
+- **Scheduled posts and tasks run again after a reboot.** The WP-Cron runner kept its
+  lock in `/run/locks`, which is gone after every restart, so it skipped every run and
+  reported no error. **Affected servers:** all that were restarted since their sites
+  got a system cron entry (0.11.0). Run `install-stack.sh` again to replace the
+  runner. (`install/wp-cron-runner.sh`)
+
+- **Scheduled posts and tasks run on servers that came without `cron`,** such as a
+  minimal Ubuntu 26.04. The installer now installs it. Before, `site-create.sh` turned
+  WP-Cron off and nothing replaced it. **Affected sites:** those created with the
+  warning `crontab not found`. Run `install-stack.sh`, then run `site-create.sh` again
+  with the same options. (`install/install-stack.sh`, `site/site-create.sh`)
+
+- **The one-line installer works on servers without `git`.** (`install.sh`)
+
+- **`harden-ssh.sh` warns when sshd does not listen on a changed `Port` yet.** Run
+  `systemctl reload ssh` to apply it. (`harden/harden-ssh.sh`)
+
+- **PHP gets the `memcached` extension.** Memcached was installed, but sites could not
+  use it. On existing servers, run `install-stack.sh` again. (`install/lib/php.sh`)
+
+- **`backup-restore.sh` did not restore a site's files.** It wrote them to
+  `/<site>` instead of the site's folder and still reported COMPLETE; the database
+  was restored. Existing backups are fine and restore correctly with this version.
+  A damaged archive is now refused before any file is written.
+  **If you ran a restore before:** check for a leftover `/<site>` folder. It holds
+  a copy of the site, with the passwords in `wp-config.php`, so delete it.
+  (`backup/backup-restore.sh`, `backup/lib/common.sh`)
+
+- **Re-running `site-create.sh --framework=laravel` finishes a new project that
+  stopped half way.** It reported success but left out the Composer packages and the
+  database login. (`site/site-create.sh`)
+
+- **`site-create.sh` can clone a private repository over SSH.** The Git server's
+  host key was unknown, so the clone failed, and the message did not say why. The
+  key is now saved on first use, and Git's own error is shown. The guide explains how
+  to create the deploy key. (`site/site-create.sh`, `docs/sites.md`)
+
+- **`site-create.sh` can create a Laravel or generic site from Git in one
+  command** (#98). The clone failed because `public/` already existed, and the
+  WordPress steps ran for every framework. `--framework=laravel --git-repo=URL`
+  now installs the Composer packages, writes `.env`, and creates the app key and
+  storage link. `--framework=laravel` without a repository failed for the same
+  reason; it now creates a project that uses the site's MariaDB database. An
+  existing app key is no longer replaced on a re-run. (`site/site-create.sh`)
+
+- **`--tls=letsencrypt` works for Laravel and generic sites.** certbot got the app
+  folder instead of the `public/` folder that Apache serves.
+  (`site/site-create.sh`)
+
+- **`site-set-tls.sh`, `site-set-php.sh` and `site-set-domain.sh` keep the site's
+  name and app folder.** They saved the domain as the name and, for Laravel and
+  generic sites, `public/` as the app folder, so later `--name` lookups, webhooks
+  and backups used the wrong values. `site-set-domain.sh --name` also made Apache
+  serve the app folder instead of `public/`. **Affected sites:** run
+  `site-set-tls.sh --domain=D` once with the site's current TLS mode to repair the
+  saved values; do this before `site-delete.sh`. If a domain change exposed the
+  app folder, also set `DocumentRoot` in its vhost back to `public/` first.
+  (`site/_vhost_render.sh`)
+
+- **Git webhooks work.** The listener could not read HTTP requests, its systemd
+  units did not match, GitHub's HMAC signature was compared with the plain secret,
+  and the site was looked up by its domain in the repository name. About one
+  domain in six also got an invalid port. **Existing webhooks:** run
+  `site-set-webhook.sh` again. (`site/site-set-webhook.sh`)
+
+- **`site-set-domain.sh --tls=letsencrypt` can get its certificate** (#100).
+  Apache did not serve the new domain yet, so the HTTP-01 check got a 404 from the
+  default site. The new domain is now served over HTTP first. If the certificate or
+  the Apache config fails, the new vhost is removed and the old domain keeps
+  working. A site already on Let's Encrypt now gets a clear error without
+  `--email`, and a domain that another site uses is refused instead of overwritten.
+  (`site/site-set-domain.sh`)
+
+- **`site-set-domain.sh` moves the Git webhook to the new domain** (#100), with the
+  same port, secret, branch and post-deploy command. Before, it stayed under the
+  old domain, where `site-set-webhook.sh --name` could not update or remove it.
+  **Affected sites:** run `site-set-webhook.sh --domain=OLD --remove`, then set the
+  webhook up again. (`site/site-set-domain.sh`, `site/_webhook.sh`)
+
+- **The 6G firewall (`--waf`) now works on HTTPS sites.** Its rules were only in the
+  HTTP vhost, so on a site with TLS they blocked nothing. **This can block requests
+  that worked before:** curl, wget and similar clients, the methods PUT, PATCH and
+  DELETE, and some words in the query string; `/wp-admin/` and `/wp-json/` are
+  exempt. New sites get it at once. An existing `--waf` site gets it the next time a
+  `site-*` script rewrites its vhost, for example `site-set-tls.sh` or
+  `site-set-php.sh`. To keep it off, delete
+  `/etc/apache2/litesoup-waf.d/<domain>.conf` first. (`site/_vhost_render.sh`)
+
+- **`site-set-domain.sh` keeps the 6G firewall.** A site created with `--waf` lost
+  it without any message when its domain changed. **Affected sites:** copy
+  `templates/apache/waf-6g.conf` to `/etc/apache2/litesoup-waf.d/<domain>.conf`,
+  then run `site-set-tls.sh --domain=D` with the site's current TLS mode.
+  (`site/site-set-domain.sh`, `site/_vhost_render.sh`)
+
+- **`site-delete.sh` removes the site's Git webhook.** Its config, with the secret,
+  its systemd units and its open port stayed behind. **Sites already deleted:** run
+  `site-set-webhook.sh --domain=D --remove`. (`site/site-delete.sh`,
+  `site/_webhook.sh`)
+
+- **The database login of Laravel and generic sites is saved**, in
+  `/etc/litesoup/db/<database>.env` (root only), and kept on a re-run.
+  `site-delete.sh --purge-db` removes it. (`site/site-create.sh`,
+  `site/site-delete.sh`)
+
+### Documentation
+
+- **Guides corrected against the scripts:** stage numbers, the required
+  `--name` flag of `site-create.sh`, the default pool tier, links, and the
+  missing entries for 0.11.0 and the certificate renewal fix.
+
+### Changed
+
+- **PHP 8.4 is the new default, and PHP 8.0, 8.1 and 8.2 can no longer be
+  installed.** Supported: 8.3, 8.4 and 8.5. A default install now has 8.3 and 8.4.
+  Existing sites on 8.2 or older keep running and can still be managed; move them
+  with `site/site-set-php.sh`. The installer leaves the `php` command alone while
+  one of those versions is installed, because wp-cron uses it for every site.
+  (`install/lib/php.sh`)
+
+- **PHP now comes from packages.sury.org instead of `ppa:ondrej/php`.** The PPA
+  is labelled deprecated and has had no builds since 2026-11-20, so servers on it
+  no longer get PHP security fixes. The CloudPanel mirror stays as the fallback,
+  and `LITESOUP_PPA_FORCE_MIRROR=cloudpanel` still selects it. The installer now
+  checks that the repository really offers the requested version, rejects a
+  signing key file with any extra key, and stops when it cannot tell the Ubuntu
+  codename. (`install/lib/apt.sh`, `install/lib/php.sh`)
+
+### Added
+
+- **Ubuntu 26.04 LTS support.** The installer accepts 24.04 and 26.04, and CI
+  runs the integration tests on both. In-place upgrades from 24.04 are not
+  supported: set up a new server and move the sites, as described in
+  `docs/install.md`. Tested on a real 26.04 server.
+- **`install/migrate-php-repo.sh` moves an existing server to packages.sury.org.**
+  **Existing servers:** re-running the installer keeps the old repository, so run
+  this script on each one. It has `--dry-run`, keeps PHP versions, settings
+  and extensions, and restarts PHP-FPM.
+
+### Fixed
+
+- **Let's Encrypt renewals could fail without any warning.** Vhosts now answer for
+  `www.<domain>`, and the saved webroot is updated when a site gets a new docroot
+  while its certificate is still valid.
+  (`install/lib/certbot.sh`, `site/_vhost_render.sh`, `templates/apache/vhost.conf.tmpl`)
+
+- **Memcached did not start on servers without IPv6**, because the package also
+  listens on `::1`. It now listens on 127.0.0.1 only.
+  (`install/lib/memcached.sh`)
+- **`--skip-hardening` installs stopped at stage 13 when nobody had connected
+  over SSH yet**, as with cloud-init: `sshd -T` fails without `/run/sshd`.
+  (`harden/harden-fail2ban.sh`, `harden/harden-firewall.sh`)
+- **`redis` and `imagick` were skipped as "not available" even when the
+  repository had them.** `apt-cache policy | grep -q` failed under `pipefail`.
+  (`ensure_pkgs_optional` in `install/lib/apt.sh`)
+- **PHP 8.5 could not be installed:** opcache is built in, so there is no
+  `php8.5-opcache` package. (`install/lib/php.sh`)
+
+- **The `wp-login`, `apache-auth` and `apache-badbots` jails never banned anyone
+  on Ubuntu 24.04.** The distro's `defaults-debian.conf` sets
+  `backend = systemd` for every jail, so fail2ban ignored their `logpath` while
+  still reporting them as loaded. They now set `backend = polling`. The `wp-login`
+  jail watches every `*access.log`, because fail2ban refuses to start when no file
+  matches `*-ssl-access.log` (a fresh box), and bans through the distro default
+  (nftables): its hardcoded `iptables` action blocked nothing on
+  `--skip-hardening` installs, which have no iptables. Sites created after the install are
+  now watched: `write_vhost` reloads fail2ban. A new integration test,
+  `04_fail2ban.sh`, checks that each jail bans.
+  **Existing servers:** run `sudo bash harden/harden-fail2ban.sh` from the new
+  version. These jails start enforcing for the first time, so add trusted IPs to
+  `ignoreip` first. (`harden/harden-fail2ban.sh`, `site/_vhost_render.sh`)
+
+- **The `wp-login` jail could ban real admins**, because it also counted opening
+  the login page and successful logins. It now counts failed logins only, 20 in
+  10 minutes instead of 8. `harden/fix-fail2ban-fleet.sh` applies the fail2ban
+  fixes to one existing server without a litesoup checkout; it can also add a
+  jail for scanners that cause many 4xx errors. (#105, #106)
 
 - **The CI integration harness swallowed every failure — jobs reported SUCCESS
   while their log said `=== FAILED in 01_install_stack.sh (exit 0) ===`.**
@@ -98,6 +305,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   this, proxied sites log the CF edge IP instead of the real visitor — so fail2ban can't
   ban real attackers and analytics/WP see CF IPs. Idempotent; re-running refreshes ranges.
   (`install/lib/apache.sh`)
+
+## [0.11.0] - 2026-09-12
+
+### Added
+
+- **`wp-login` fail2ban jail.** Watches the access logs for `/wp-login.php`
+  requests: 8 in 10 minutes bans for 4 hours. fail2ban is now installed even with
+  `--skip-hardening`. (`harden/harden-fail2ban.sh`, `install/install-stack.sh`)
+- **System cron for WordPress.** `site-create.sh` sets `DISABLE_WP_CRON=true` and
+  adds a staggered cron entry for sites owned by the default `litesoup` user.
+  Sites with a custom `--user` need their own entry.
+  (`site/site-create.sh`, `install/wp-cron-runner.sh`)
 
 ## [0.10.14] - 2026-09-07
 

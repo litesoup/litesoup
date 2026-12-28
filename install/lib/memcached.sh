@@ -13,6 +13,24 @@ MEMCACHED_CONF="/etc/memcached.conf"
 MEMCACHED_BLOCK_BEGIN="# >>> litesoup-managed (do not edit) >>>"
 MEMCACHED_BLOCK_END="# <<< litesoup-managed <<<"
 
+# memcached_desired_conf FILE -- print FILE with our settings applied. Running it
+# on its own output changes nothing.
+memcached_desired_conf() {
+  local kept
+  # Drop our previous block, and every other -l line: memcached listens on all
+  # the addresses it is given and exits if one fails. The package also lists
+  # ::1, so memcached never started on a box without IPv6.
+  kept="$(awk -v b="${MEMCACHED_BLOCK_BEGIN}" -v e="${MEMCACHED_BLOCK_END}" '
+    $0 == b { skip=1; next }
+    $0 == e { skip=0; next }
+    /^[[:space:]]*-l([[:space:]]|$)/ { next }
+    !skip   { print }
+  ' "$1")"
+  # $(...) already dropped trailing newlines, so re-runs do not add blank lines.
+  [ -z "${kept}" ] || printf '%s\n\n' "${kept}"
+  printf '%s\n' "${MEMCACHED_BLOCK_BEGIN}" '-l 127.0.0.1' '-U 0' "${MEMCACHED_BLOCK_END}"
+}
+
 ensure_memcached() {
   ensure_pkgs memcached
 
@@ -22,38 +40,10 @@ ensure_memcached() {
     return 0
   fi
 
-  # Build the desired managed block. start-memcached concatenates these into
-  # the memcached argv, and later occurrences of -l/-U override earlier ones,
-  # so appending our block guarantees we win.
-  local desired_block
-  desired_block="$(cat <<EOF
-${MEMCACHED_BLOCK_BEGIN}
--l 127.0.0.1
--U 0
-${MEMCACHED_BLOCK_END}
-EOF
-)"
-
-  # Strip any existing managed block, then append the desired one.
-  local stripped
-  stripped="$(awk -v b="${MEMCACHED_BLOCK_BEGIN}" -v e="${MEMCACHED_BLOCK_END}" '
-    $0 == b { skip=1; next }
-    $0 == e { skip=0; next }
-    !skip   { print }
-  ' "${MEMCACHED_CONF}")"
-
-  # Trim ALL trailing newlines from stripped so re-runs converge to a fixed
-  # point (otherwise each re-run accumulates one blank line before our block).
-  while [ -n "${stripped}" ] && [ "${stripped: -1}" = $'\n' ]; do
-    stripped="${stripped%$'\n'}"
-  done
-
+  # Trailing "." keeps the final newline through $(...).
   local desired
-  if [ -z "${stripped}" ]; then
-    desired="${desired_block}"$'\n'
-  else
-    desired="${stripped}"$'\n\n'"${desired_block}"$'\n'
-  fi
+  desired="$(memcached_desired_conf "${MEMCACHED_CONF}"; printf .)"
+  desired="${desired%.}"
 
   local current
   current="$(cat "${MEMCACHED_CONF}")"

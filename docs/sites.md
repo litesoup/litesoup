@@ -61,7 +61,7 @@ Pick a specific PHP version:
 sudo bash site/site-create.sh \
   --name=myapp \
   --domain=legacy.example.com \
-  --php=8.1
+  --php=8.3
 ```
 
 Custom user for per-client isolation (the user is created if missing):
@@ -75,25 +75,87 @@ sudo bash site/site-create.sh \
   --email=ops@example.com
 ```
 
+> **WP-Cron:** WordPress sites are created with `DISABLE_WP_CRON=true`. Only
+> sites owned by the default user `litesoup` get a system cron entry; with a
+> custom `--user`, add one yourself or scheduled posts and tasks will not run.
+
 When the script finishes it prints the install URL, e.g.
 `http://example.test/wp-admin/install.php`.
 
-## Import an existing site
+### Laravel and other PHP apps
 
-Use `site-import.sh` when you have a WordPress site already running elsewhere
-and want to migrate it to this server. The script accepts a git repo URL and/or
-a database dump file.
+Create a site from your Laravel repository in one command:
 
 ```bash
-# Import from a git repo (WordPress files)
-sudo bash site/site-import.sh --name=example --domain=example.com --git-repo=git@github.com:org/repo.git
-
-# Import from a git repo + SQL dump
-sudo bash site/site-import.sh --name=example --domain=example.com --git-repo=git@github.com:org/repo.git --db-dump=./example.sql
-
-# Import a flat docroot (no git) from a local archive
-sudo bash site/site-import.sh --name=example --domain=example.com --archive=/path/to/site.tar.gz
+sudo bash site/site-create.sh \
+  --name=myapp \
+  --domain=example.com \
+  --user=myapp \
+  --framework=laravel \
+  --git-repo=https://github.com/org/myapp.git \
+  --tls=letsencrypt \
+  --email=admin@example.com
 ```
+
+This clones the repository and runs `composer install --no-dev`. If the app has
+no `.env`, it is made from `.env.example` with the database login,
+`APP_ENV=production` and `APP_DEBUG=false`. The script then creates the app key
+and the storage link. It does not run your migrations: check `.env`, then use the
+`artisan migrate` command printed at the end.
+
+- For a private repository, see [Private repositories](#private-repositories).
+- Without `--git-repo`, `--framework=laravel` starts a new Laravel project and
+  runs its migrations.
+- `--framework=generic` clones the repository (if you pass one) and leaves the
+  rest to you.
+
+Apache serves the `public/` folder for both. The database login is saved in
+`/etc/litesoup/db/<database>.env`, readable by root only. The end of the output
+shows the exact path.
+
+If the first run stops half way, for example because the network fails, run the
+same command again. It continues the setup.
+
+### Private repositories
+
+The site user needs an SSH key that your Git provider accepts. Create the user
+first. `--ssh-key` is your own public key, for SFTP access:
+
+```bash
+sudo bash site/site-create-user.sh --name=myapp --ssh-key="ssh-ed25519 AAAA..." --no-site
+```
+
+Then create a deploy key for that user and print its public part:
+
+```bash
+sudo -H -u myapp ssh-keygen -t ed25519 -N "" -f /home/myapp/.ssh/id_ed25519
+sudo cat /home/myapp/.ssh/id_ed25519.pub
+```
+
+Add the printed line to the repository as a read-only deploy key. Then run
+`site-create.sh` with `--user=myapp` and the SSH address, for example
+`--git-repo=git@github.com:org/myapp.git`. The script saves the host key of the Git
+server on first use, so later pulls and webhooks work too.
+
+## Import an existing site
+
+Use `site-import.sh` to move a WordPress site here when its files are in a Git
+repository. It also needs a database dump (`.sql` or `.sql.gz`) and the old URL.
+
+```bash
+sudo bash site/site-import.sh --name=example --domain=example.com \
+  --git-repo=git@github.com:org/repo.git \
+  --db-dump=./example.sql.gz --old-url=https://old.example.com \
+  --table-prefix=wp_ --tls=letsencrypt --email=ops@example.com
+```
+
+The script reads the table prefix from the dump. Pass `--table-prefix` to set it
+yourself. Leave `wp-config.php` out of the repository: if there is one, the script
+keeps its database login, which belongs to the old server.
+
+If the files are not in Git, create the site and copy them: see
+[Moving from Ubuntu 24.04 to 26.04](install.md#moving-from-ubuntu-2404-to-2604).
+The same steps work between any two servers.
 
 The script creates the system user, MariaDB database + user, PHP-FPM pool,
 Apache vhost, and imports your content. Run `site-import.sh --help` for all
@@ -136,11 +198,46 @@ sudo bash site/site-set-tier.sh \
 | medium | 20       | dynamic         | normal production sites          |
 | large  | 50       | dynamic         | high-traffic production sites    |
 
-`small` is the default and the cheapest at idle (`ondemand` lets workers
-exit when no requests arrive). `medium` and `large` use `dynamic` so a
+`medium` is the default. `small` is the cheapest at idle (`ondemand` lets
+workers exit when no requests arrive). `medium` and `large` use `dynamic` so a
 warm pool of workers is always ready.
 
 Re-running with the current tier is a no-op.
+
+## 6G firewall
+
+Add `--waf` to `site-create.sh` to block common exploit scans, bad bots and spam
+referers in Apache, over HTTP and HTTPS:
+
+```bash
+sudo bash site/site-create.sh --name=myapp --domain=example.com --waf
+```
+
+Blocked requests get 403. `/wp-admin/` and `/wp-json/` are exempt. The rules also
+block these, so check them before you use `--waf` for an API or a Laravel app:
+
+- curl, wget, `python-requests` and other script clients
+- the methods PUT, PATCH and DELETE
+- query strings with words such as `config`, `system`, `exec` or `sleep`
+
+To add the firewall to an existing site, copy the rules, then apply them by running
+`site-set-tls.sh` with the site's current TLS mode (`--email` is needed for
+`letsencrypt`):
+
+```bash
+sudo mkdir -p /etc/apache2/litesoup-waf.d
+sudo cp templates/apache/waf-6g.conf /etc/apache2/litesoup-waf.d/example.com.conf
+sudo bash site/site-set-tls.sh --domain=example.com --tls=letsencrypt --email=admin@example.com
+```
+
+`--waf` sites created before HTTPS was covered need only the last command.
+
+To switch it off:
+
+```bash
+sudo rm /etc/apache2/litesoup-waf.d/example.com.conf
+sudo systemctl reload apache2
+```
 
 ## Add or change TLS
 
@@ -176,8 +273,8 @@ sudo bash site/site-set-tls.sh --domain=example.com --tls=none
 Because the on-disk identity (`--name`) is decoupled from the domain, you
 can move a site to a new domain without moving or renaming anything on
 disk. `site-set-domain.sh` updates only the Apache `ServerName`, the TLS
-cert (re-issued for the new domain), and the WordPress `siteurl`/`home`
-in the database — it never touches the docroot, git remotes, backup
+cert (re-issued for the new domain), the WordPress `siteurl`/`home`
+in the database, and the Git webhook — it never touches the docroot, git remotes, backup
 paths, or log paths.
 
 ```bash
@@ -192,6 +289,16 @@ Identify the site by its app `--name`, or fall back to `--domain=OLD` for
 sites created before the `--name` flag existed. Omit `--tls` to preserve
 the site's current TLS mode for the new domain.
 
+With Let's Encrypt, point the DNS of the new domain at the server first, and
+always pass `--email`, also when the site already uses Let's Encrypt. If the
+certificate fails, nothing is switched: the old domain keeps working and you can
+run the command again. The new domain must not belong to another site on the
+server.
+
+The 6G firewall (`--waf`) stays on. A Git webhook moves to the new domain with the same port, secret, branch and
+post-deploy command. If the URL at your Git provider contains the server's IP,
+it stays the same; if it contains the old domain, update it.
+
 ## Set up Git webhook auto-deploy
 
 Use `site-set-webhook.sh` to configure automatic deployments from a Git
@@ -202,9 +309,21 @@ the latest code automatically.
 sudo bash site/site-set-webhook.sh --name=myapp
 ```
 
-The script configures a webhook endpoint and creates a systemd service that
-runs `git pull` on the docroot when triggered. The webhook URL is printed
-after setup — add it to your Git provider (GitHub, GitLab, etc.).
+The script prints the webhook URL and secret. Add both to your Git provider and
+choose push events. GitHub, Gitea and Forgejo sign each request with the secret;
+GitLab sends it as a token. Requests without a valid signature or token get 403.
+Requests over 10 MB are refused.
+
+Each site has its own port, so the repository can have any name. If the firewall
+is on, open that port: `sudo ufw allow PORT/tcp`.
+
+A push to the tracked branch gets the answer 202, and then `git pull` and your
+`--post-deploy` command run as the site user. See the result with
+`journalctl -u litesoup-webhook@example.com`.
+
+> **Webhooks set up with 0.11.0 or older never worked.** Run `site-set-webhook.sh`
+> again for each site. Pass `--secret` to choose the secret, otherwise a new one
+> is made. The port may change, so update the URL at your Git provider too.
 
 ## Delete a site
 
@@ -212,8 +331,9 @@ after setup — add it to your Git provider (GitHub, GitLab, etc.).
 sudo bash site/site-delete.sh --domain=example.com
 ```
 
-This removes the docroot, the Apache vhost, and revokes the
-Let's Encrypt cert (if any). It keeps the system user and the per-user
+This removes the docroot, the Apache vhost and the Git webhook, and revokes the
+Let's Encrypt cert (if any). If you opened a firewall port for the webhook, close
+it: `sudo ufw delete allow PORT/tcp`. It keeps the system user and the per-user
 FPM pool — other sites may still be using them.
 
 > **Heads up:** `site-delete.sh` does **not** drop the database by
@@ -234,6 +354,6 @@ sudo bash site/site-delete.sh --domain=clientco.com --user=clientco --purge-db
 
 Every `site-*` script is safe to re-run. Re-running `site-create.sh`
 against an existing site heals a half-installed site without rotating
-the WP cache salt or the DB password. Re-running `site-set-php.sh`,
+the WP cache salt, the Laravel app key or the DB password. Re-running `site-set-php.sh`,
 `site-set-tier.sh`, or `site-set-tls.sh` with the current value is a
 no-op. Use `--dry-run` on any script to see exactly what would change.

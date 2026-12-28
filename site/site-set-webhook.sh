@@ -27,9 +27,8 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 source "${REPO_ROOT}/install/lib/common.sh"
 # shellcheck source=./_vhost_render.sh
 source "${REPO_ROOT}/site/_vhost_render.sh"
-
-LITESOUP_WEBHOOK_DIR="/etc/litesoup/webhooks"
-WEBHOOK_LISTENER="/usr/lib/litesoup/site/webhook-listener.py"
+# shellcheck source=./_webhook.sh
+source "${REPO_ROOT}/site/_webhook.sh"
 
 DOMAIN=""
 SITE_NAME_ARG=""
@@ -118,16 +117,7 @@ main() {
   # ── Remove mode ──────────────────────────────────────────────────────────
   if [ "${REMOVE}" = "1" ]; then
     log_info "site-set-webhook: removing webhook for ${DOMAIN}..."
-    if systemctl is-active "${service_name}.service" &>/dev/null 2>&1; then
-      run_or_dryrun systemctl disable --now "${service_name}.service"
-    fi
-    if systemctl is-active "${service_name}.socket" &>/dev/null 2>&1; then
-      run_or_dryrun systemctl disable --now "${service_name}.socket"
-    fi
-    run_or_dryrun rm -f "${config_file}"
-    run_or_dryrun rm -f "/etc/systemd/system/${service_name}.service"
-    run_or_dryrun rm -f "/etc/systemd/system/${service_name}.socket"
-    run_or_dryrun systemctl daemon-reload
+    webhook_remove "${DOMAIN}"
     log_info "site-set-webhook: removed webhook for ${DOMAIN}"
     return 0
   fi
@@ -144,10 +134,10 @@ main() {
     log_info "site-set-webhook: generated secret: ${SECRET}"
   fi
   if [ -z "${PORT}" ]; then
-    # Derive port from domain hash: 65200 + (crc32 mod 400)
+    # Derive port from domain hash: 65200 + (crc32 mod 336), at most 65535
     local hash
     hash="$(printf '%s' "${DOMAIN}" | cksum | awk '{print $1}')"
-    PORT="$(( 65200 + (hash % 400) ))"
+    PORT="$(( 65200 + (hash % 336) ))"
   fi
   if [ -z "${BRANCH}" ]; then
     BRANCH="$(sudo -H -u "${SITE_USER}" git -C "${docroot}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "main")"
@@ -179,190 +169,228 @@ HOOKCONF
 
   # 5. Install webhook listener Python script
   if [ "${DRY_RUN}" != "1" ]; then
-    if [ ! -f "${WEBHOOK_LISTENER}" ]; then
-      install -d -m 0755 "$(dirname "${WEBHOOK_LISTENER}")"
-      cat > "${WEBHOOK_LISTENER}" <<'PYEOF'
+    # Always rewritten, so re-running this script updates an older listener.
+    install -d -m 0755 "$(dirname "${WEBHOOK_LISTENER}")"
+    cat > "${WEBHOOK_LISTENER}" <<'PYEOF'
 #!/usr/bin/env python3
-"""litesoup webhook listener — receives Git push events and deploys.
+"""litesoup webhook listener — receives Git push events and deploys one site.
 
-Reads config from /etc/litesoup/webhooks/<DOMAIN>.conf, validates the
-webhook secret, and runs:
+Usage (systemd socket activation): webhook-listener.py DOMAIN
+
+Each site has its own port and systemd units, so DOMAIN says which site to
+deploy; the repository name does not matter. Reads
+/etc/litesoup/webhooks/<DOMAIN>.conf, checks the request against the webhook
+secret, answers, and then runs:
   1. git pull --ff-only
   2. git submodule update --init --recursive (if .gitmodules exists)
   3. Optional post-deploy command
 
-Usage (via systemd socket activation):
-  export CONTENT_TYPE="$CONTENT_TYPE"
-  /usr/lib/litesoup/site/webhook-listener.py
+Accepted proof of the secret:
+  - X-Hub-Signature-256: HMAC-SHA256 of the request body (GitHub, Gitea, Forgejo)
+  - X-Gitlab-Token: the secret itself (GitLab)
+
+The answer is sent before the deploy because GitHub gives up after 10 seconds.
+Deploy results are in the journal: journalctl -u 'litesoup-webhook@DOMAIN'
 """
 
+import hashlib
+import hmac
 import json
 import os
+import socket
 import subprocess
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs
 
 CONFIG_DIR = "/etc/litesoup/webhooks"
+# Anyone can reach this port, so these limits bound the memory that requests
+# without a valid signature can use.
+MAX_BODY = 10 * 1024 * 1024
+MAX_CONNECTIONS = 8
+REQUEST_TIMEOUT = 30  # seconds for one whole request, however slowly it arrives
+IDLE_EXIT = 60  # seconds without requests; systemd starts us again when needed
+COMMAND_TIMEOUT = 900  # composer and npm can be slow
+
+deploy_lock = threading.Lock()
 
 
 def log(msg):
     print(f"[webhook] {msg}", flush=True)
 
 
-def respond(status, body=""):
-    print(f"Status: {status}")
-    print("Content-Type: text/plain")
-    print()
-    print(body)
-    sys.exit(0 if status == "200 OK" else 1)
-
-
-def main():
-    # Read request body from stdin (CGI/socket activation style)
-    content_length = int(os.environ.get("CONTENT_LENGTH", "0"))
-    body = sys.stdin.read(content_length) if content_length > 0 else sys.stdin.read()
-
-    if not body:
-        respond("400 Bad Request", "empty request body")
-
-    try:
-        payload = json.loads(body)
-    except json.JSONDecodeError:
-        respond("400 Bad Request", "invalid JSON")
-
-    # Determine domain from the event (GitHub: repository.name, GitLab: project.path)
-    repo_name = None
-    if "repository" in payload:
-        repo_name = payload["repository"].get("full_name", payload["repository"].get("name"))
-    elif "project" in payload:
-        repo_name = payload["project"].get("path_with_namespace", payload["project"].get("path"))
-
-    if not repo_name:
-        respond("400 Bad Request", "could not determine repository")
-
-    # Find matching webhook config
-    config_path = None
-    for f in os.listdir(CONFIG_DIR):
-        if f.endswith(".conf"):
-            cf = os.path.join(CONFIG_DIR, f)
-            with open(cf) as fh:
-                config = {}
-                for line in fh:
-                    line = line.strip()
-                    if "=" in line:
-                        k, v = line.split("=", 1)
-                        config[k] = v
-            # Simple match: domain suffix in repo name
-            domain = config.get("WEBHOOK_DOMAIN", "")
-            if domain and (domain in repo_name or repo_name.endswith(domain)):
-                config_path = cf
-                break
-
-    if not config_path:
-        respond("404 Not Found", f"no webhook config found for repo: {repo_name}")
-
-    # Load config
+def load_config(domain):
     config = {}
-    with open(config_path) as fh:
+    with open(os.path.join(CONFIG_DIR, f"{domain}.conf")) as fh:
         for line in fh:
             line = line.strip()
-            if "=" in line:
+            if "=" in line and not line.startswith("#"):
                 k, v = line.split("=", 1)
                 config[k] = v
+    return config
 
-    # Validate secret
-    event_secret = (
-        payload.get("secret")
-        or os.environ.get("HTTP_X_HUB_SIGNATURE_256", "").replace("sha256=", "")
-        or os.environ.get("HTTP_X_GITLAB_TOKEN", "")
-    )
-    expected = config.get("WEBHOOK_SECRET", "")
-    if expected and event_secret != expected:
-        respond("403 Forbidden", "invalid secret")
 
+def is_authentic(secret, headers, body):
+    if not secret:
+        return False
+    signature = headers.get("X-Hub-Signature-256")
+    if signature is not None:
+        expected = "sha256=" + hmac.new(secret.encode(), body, hashlib.sha256).hexdigest()
+        given = signature
+    else:
+        expected = secret
+        given = headers.get("X-Gitlab-Token", "")
+    # Bytes, because compare_digest rejects non-ASCII strings.
+    return hmac.compare_digest(given.encode("utf-8", "replace"), expected.encode())
+
+
+def deploy(config):
     docroot = config["WEBHOOK_DOCROOT"]
-    user = config["WEBHOOK_USER"]
     branch = config.get("WEBHOOK_BRANCH", "main")
     post_deploy = config.get("WEBHOOK_POST_DEPLOY", "")
 
-    # Check that the push targets our tracked branch
-    ref = payload.get("ref", "")
-    expected_ref = f"refs/heads/{branch}"
-    if ref and ref != expected_ref:
-        log(f"ignoring push to {ref} (watching {expected_ref})")
-        respond("200 OK", f"ignored (ref {ref} ≠ {expected_ref})")
-
-    log(f"deploying: {docroot} ({branch})")
-
-    def run(cmd, cwd=None):
+    def run(*cmd):
         proc = subprocess.run(
-            ["sudo", "-H", "-u", user, "sh", "-c", cmd],
-            cwd=cwd or docroot,
-            capture_output=True, text=True, timeout=120,
+            ["sudo", "-H", "-u", config["WEBHOOK_USER"], *cmd],
+            cwd=docroot, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, errors="replace", timeout=COMMAND_TIMEOUT,
         )
         for line in proc.stdout.splitlines():
             log(f"  {line}")
-        if proc.returncode != 0:
-            for line in proc.stderr.splitlines():
-                log(f"  ERR: {line}")
-            raise subprocess.CalledProcessError(proc.returncode, cmd)
-        return proc.stdout
+        proc.check_returncode()
 
-    try:
-        run(f"git fetch origin && git checkout {branch} && git pull --ff-only origin {branch}")
+    # One deploy at a time: a second push waits for the first to finish.
+    with deploy_lock:
+        log(f"deploying: {docroot} ({branch})")
+        try:
+            run("git", "fetch", "origin")
+            run("git", "checkout", branch)
+            run("git", "pull", "--ff-only", "origin", branch)
+            if os.path.exists(os.path.join(docroot, ".gitmodules")):
+                run("git", "submodule", "update", "--init", "--recursive")
+            if post_deploy:
+                log(f"running post-deploy: {post_deploy}")
+                run("sh", "-c", post_deploy)
+            log("deploy complete")
+        except (subprocess.SubprocessError, OSError) as e:
+            log(f"deploy FAILED: {e}")
 
-        if os.path.exists(os.path.join(docroot, ".gitmodules")):
-            run("git submodule update --init --recursive")
 
-        if post_deploy:
-            log(f"running post-deploy: {post_deploy}")
-            run(post_deploy)
+class Handler(BaseHTTPRequestHandler):
+    def respond(self, status, text):
+        log(f"{status} {text}")
+        data = (text + "\n").encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
-        log("deploy complete")
-        respond("200 OK", f"deployed {branch} to {docroot}")
-    except subprocess.CalledProcessError as e:
-        log(f"deploy failed (exit {e.returncode})")
-        respond("500 Internal Server Error", f"deploy failed: {e}")
+    def do_POST(self):
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            return self.respond(411, "Content-Length required")
+        if not 0 <= length <= MAX_BODY:
+            return self.respond(413, "request body too large")
+        if "X-Hub-Signature-256" not in self.headers and "X-Gitlab-Token" not in self.headers:
+            # Read a small body anyway: closing with unread data resets the
+            # connection, and the client would not see the answer.
+            self.rfile.read(min(length, 65536))
+            return self.respond(403, "invalid or missing signature")
+        body = self.rfile.read(length)
+        if len(body) < length:
+            return log("client left or was too slow")
+
+        config = load_config(self.server.domain)
+        if not is_authentic(config.get("WEBHOOK_SECRET", ""), self.headers, body):
+            return self.respond(403, "invalid or missing signature")
+
+        if self.headers.get("X-GitHub-Event") == "ping":
+            return self.respond(200, "pong")
+
+        try:
+            if self.headers.get_content_type() == "application/x-www-form-urlencoded":
+                body = parse_qs(body.decode())["payload"][0]
+            ref = json.loads(body).get("ref")
+        except (ValueError, KeyError, AttributeError):
+            return self.respond(400, "invalid payload")
+
+        expected_ref = "refs/heads/" + config.get("WEBHOOK_BRANCH", "main")
+        if ref != expected_ref:
+            return self.respond(200, f"ignored: {ref} is not {expected_ref}")
+
+        try:
+            self.respond(202, "deploy started")
+        except OSError as e:
+            log(f"client left before the answer: {e}")
+        threading.Thread(target=deploy, args=(config,)).start()
+
+
+class Server(ThreadingHTTPServer):
+    timeout = IDLE_EXIT
+
+    def __init__(self, sock, domain):
+        super().__init__(sock.getsockname(), Handler, bind_and_activate=False)
+        self.socket.close()
+        self.socket = sock
+        self.domain = domain
+        self.idle = False
+        self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            log("too many connections: one refused")
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        def expire():
+            try:
+                request.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass  # already closed
+
+        timer = threading.Timer(REQUEST_TIMEOUT, expire)
+        timer.daemon = True
+        try:
+            timer.start()
+            super().process_request_thread(request, client_address)
+        finally:
+            timer.cancel()
+            self.slots.release()
+
+    def handle_timeout(self):
+        self.idle = not deploy_lock.locked()
+
+
+def main():
+    if len(sys.argv) != 2 or os.environ.get("LISTEN_FDS") != "1":
+        sys.exit("usage: webhook-listener.py DOMAIN (started by a systemd socket)")
+    server = Server(socket.socket(fileno=3), sys.argv[1])
+    while not server.idle:
+        server.handle_request()
 
 
 if __name__ == "__main__":
     main()
 PYEOF
-      chmod 0755 "${WEBHOOK_LISTENER}"
-    fi
+    chmod 0755 "${WEBHOOK_LISTENER}"
   fi
 
   # 6. Install systemd units — socket + service
   if [ "${DRY_RUN}" != "1" ]; then
-    # Socket unit — systemd listens on the port, spawns the service per request
-    cat > "/etc/systemd/system/${service_name}.socket" <<SOCKETEOF
-[Unit]
-Description=litesoup webhook socket for ${DOMAIN}
-PartOf=${service_name}.service
-
-[Socket]
-ListenStream=${PORT}
-Accept=true
-
-[Install]
-WantedBy=sockets.target
-SOCKETEOF
-
-    # Service unit — one-shot per-connection via socket activation
-    cat > "/etc/systemd/system/${service_name}.service" <<SERVICEEOF
-[Unit]
-Description=litesoup webhook handler for ${DOMAIN}
-After=network-online.target
-
-[Service]
-Type=simple
-StandardInput=socket
-ExecStart=${WEBHOOK_LISTENER}
-User=root
-# Timeout: some deploys (composer, npm) can be slow
-TimeoutStopSec=180
-SERVICEEOF
-
+    webhook_write_units "${DOMAIN}" "${PORT}"
     systemctl daemon-reload
+    # Stop units from an earlier run first, or they keep the old settings.
+    systemctl stop "${service_name}.socket" "${service_name}.service" 2>/dev/null || true
     systemctl enable --now "${service_name}.socket"
     log_info "site-set-webhook: socket enabled on port ${PORT}"
   fi
@@ -381,9 +409,12 @@ SERVICEEOF
   echo ""
   echo "  Configure your Git provider to send push events to"
   echo "  the URL above with the secret as:"
-  echo "    - GitHub:   secret in 'Add webhook' form"
+  echo "    - GitHub:   'Secret' in the 'Add webhook' form"
   echo "    - GitLab:   'Secret Token' in webhook settings"
   echo "    - Gitea:    'Secret' in webhook settings"
+  echo ""
+  echo "  If the firewall is on, open the port: ufw allow ${PORT}/tcp"
+  echo "  Deploy log: journalctl -u ${service_name}"
   echo ""
   echo "  Only pushes to branch '${BRANCH}' trigger a deploy."
   echo "═══════════════════════════════════════════════════════"

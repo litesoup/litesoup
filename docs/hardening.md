@@ -10,11 +10,11 @@ nav_order: 4
 once the LAMP stack is up. Each script is idempotent — re-runs detect
 "already configured" and skip the work. Each script also runs standalone,
 so you can re-apply or update one piece without touching the rest. Pass
-`--skip-hardening` to install-stack to skip all seven.
+`--skip-hardening` to install-stack to skip all of them except fail2ban.
 
 ## What runs by default
 
-- **stage 11 — harden-ssh.sh** — disables Ubuntu 24.04 socket-activated
+- **stage 11 — harden-ssh.sh** — disables Ubuntu's socket-activated
   SSH (`ssh.socket`) and switches to standalone sshd on the configured
   port, then writes safe sshd defaults. **Must run before the firewall**
   so the port UFW opens is the one sshd actually listens on (see the
@@ -22,7 +22,7 @@ so you can re-apply or update one piece without touching the rest. Pass
 - **stage 12 — harden-firewall.sh** — installs ufw, denies inbound by
   default, opens SSH (auto-detected port) + 80/tcp + 443/tcp.
 - **stage 13 — harden-fail2ban.sh** — installs fail2ban, ships managed
-  jails for sshd and apache-auth.
+  jails for sshd, apache-auth, apache-badbots and wp-login.
 - **stage 14 — harden-unattended-upgrades.sh** — turns on
   security-only auto-updates, no auto-reboot.
 - **stage 15 — harden-apache.sh** — hides version banner, adds three
@@ -63,16 +63,32 @@ and ufw is active.
 sudo bash harden/harden-fail2ban.sh
 ```
 
-Writes two managed jails:
+Writes four managed jails:
 
 - `/etc/fail2ban/jail.d/litesoup-sshd.local` — sshd jail using the
   systemd backend, 3 retries, 1-hour ban. Port matches the live sshd
   port (same parser as the firewall script — they cannot diverge).
 - `/etc/fail2ban/jail.d/litesoup-apache-auth.local` — apache-auth
   jail watching `/var/log/apache2/*error.log`, 5 retries, 1-hour ban.
-  Skipped (with a warning) if Apache isn't installed yet.
+- `/etc/fail2ban/jail.d/litesoup-apache-badbots.local` — known scanner
+  user agents in the access logs, 1 hit, 7-day ban.
+- `/etc/fail2ban/jail.d/litesoup-wp-login.local` — failed logins (POST) on
+  `/wp-login.php` in the access logs, 20 in 10 minutes, 4-hour ban. Opening
+  the login page and successful logins do not count.
 
-fail2ban is reloaded only when a jail file actually changed.
+The three Apache jails are skipped (with a warning) if Apache isn't
+installed yet. They set `backend = polling`; without it, Ubuntu's
+default (`systemd`) makes fail2ban ignore the log files.
+
+Creating or changing a site reloads fail2ban so it watches the new logs.
+To check that a jail really watches a file:
+
+```bash
+sudo fail2ban-client get wp-login logpath
+```
+
+fail2ban is restarted only when a jail file actually changed. Active bans
+are kept.
 
 ### harden-unattended-upgrades.sh
 
@@ -123,7 +139,7 @@ This script never touches `/etc/ssh/sshd_config`. That file is
 package-managed; apt rewrites it on upgrades. The drop-in directory is
 the supported extension point.
 
-**Socket activation (Ubuntu 24.04).** Ubuntu 24.04 ships
+**Socket activation.** Ubuntu 24.04 and later ship
 socket-activated SSH by default: `ssh.socket` binds the **default** port
 and spawns sshd on demand — regardless of the `Port` directive in the
 config chain. If you set a non-standard port via a drop-in, the socket
@@ -144,6 +160,18 @@ systemd oneshot, `litesoup-ssh-guard.service`, that runs at **every boot**
 to re-mask `ssh.socket`, ensure standalone `ssh.service` is running, and
 assert sshd is listening on the configured port. The lockout cannot
 silently recur.
+
+**Changing the SSH port.** Add a drop-in, open the port, then apply it. Keep your
+current login open until a new one works:
+
+```bash
+echo 'Port 2222' | sudo tee /etc/ssh/sshd_config.d/10-port.conf
+sudo bash harden/harden-firewall.sh
+sudo systemctl reload ssh
+sudo bash harden/harden-fail2ban.sh
+```
+
+The old port stays open in the firewall. Close it with `sudo ufw delete allow 22/tcp`.
 
 ### harden-apache.sh
 
@@ -245,8 +273,8 @@ Use this when:
 - Security posture is managed by a config-management tool (Ansible,
   Puppet, Chef) and you want it to own these files.
 
-`--skip-hardening` skips all six stages, not just SSH. If you only want
+`--skip-hardening` skips every stage except fail2ban, not just SSH. If you only want
 to skip one (say, you have your own firewall but want fail2ban + the
 rest), let install-stack run everything and then revert that one
 script's changes — or run install-stack with `--skip-hardening` and
-invoke the five scripts you want directly.
+invoke the scripts you want directly.

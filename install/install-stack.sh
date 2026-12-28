@@ -33,13 +33,13 @@ source "${LIB_DIR}/memcached.sh"
 
 usage() {
   cat <<'EOF'
-litesoup install-stack — MVP WordPress stack for Ubuntu 24.04
+litesoup install-stack — MVP WordPress stack for Ubuntu 24.04 and 26.04
 
 Usage: sudo bash install-stack.sh [options]
 
 Options:
   --php-versions=X.Y[,X.Y…]   PHP versions to install side-by-side
-                              (default: 8.2,8.3,8.4; allowed: 8.0–8.5)
+                              (default: 8.3,8.4; allowed: 8.3, 8.4, 8.5)
   --redis-maxmemory=SIZE      Override Redis maxmemory (e.g. 256mb, 1gb).
                               Default: auto from system RAM tier
                               (<2G→128mb, 2–8G→512mb, ≥8G→2gb).
@@ -51,14 +51,14 @@ Options:
   --help                      Show this help
 
 Installs: Apache (mpm_event + http2), one PHP-FPM pool per requested version
-          (Ondrej PPA, per-user pools), MariaDB, wp-cli, certbot for HTTPS,
+          (packages.sury.org, per-user pools), MariaDB, wp-cli, certbot for HTTPS,
           Redis (localhost + requirepass + RAM-tiered maxmemory), and
           Memcached (localhost, UDP off). Sites get HTTPS via
           `site-create.sh --tls=letsencrypt --email=ADDR` and pick up
           Redis credentials automatically (see docs/caching.md).
           Provisions the default site owner `litesoup` at
           /home/litesoup/webapps/ with a per-user pool at
-          PHP_VERSION_DEFAULT (8.2).
+          PHP_VERSION_DEFAULT (8.4).
 EOF
 }
 
@@ -169,7 +169,7 @@ main() {
     if [ "${saw_flag}" = "1" ]; then
       log_error "--php-versions: empty or malformed: '${php_versions_csv}'"; exit 64
     fi
-    php_versions=(8.2 8.3 8.4)
+    php_versions=(8.3 8.4)
   else
     if ! [[ "${php_versions_csv}" =~ ^[0-9]+\.[0-9]+(,[0-9]+\.[0-9]+)*$ ]]; then
       log_error "--php-versions: empty or malformed: '${php_versions_csv}'"; exit 64
@@ -194,7 +194,7 @@ main() {
   fi
 
   require_root
-  require_ubuntu_2404
+  require_supported_ubuntu
 
   # Stage count: without --skip-hardening, hardening stages 11-17 run, including
   # harden-ssh.sh (which disables Ubuntu 24.04 socket-activated SSH and switches
@@ -234,6 +234,10 @@ main() {
 
   log_info "stage 8/${total_stages}: memcached"
   ensure_memcached
+
+  # The site scripts schedule wp-cron and clone repositories; minimal images lack both.
+  run_or_dryrun ensure_pkgs cron git
+  run_or_dryrun systemctl enable --now cron
 
   log_info "stage 9/${total_stages}: composer"
   if ! command -v composer &>/dev/null; then
@@ -355,8 +359,8 @@ main() {
   if [ -f "${repo_root}/install/wp-cron-runner.sh" ]; then
     run_or_dryrun install -d -m 0755 /opt/litesoup
     run_or_dryrun install -m 0755 "${repo_root}/install/wp-cron-runner.sh" /opt/litesoup/wp-cron-runner.sh
-    run_or_dryrun mkdir -p /var/log/wp-cron /run/locks
-    run_or_dryrun chown "${DEFAULT_SITE_USER}:${DEFAULT_SITE_USER}" /var/log/wp-cron /run/locks
+    run_or_dryrun mkdir -p /var/log/wp-cron
+    run_or_dryrun chown "${DEFAULT_SITE_USER}:${DEFAULT_SITE_USER}" /var/log/wp-cron
   fi
 
   # Enable the 000-default catch-all vhost (serves 404 for IP/direct access).

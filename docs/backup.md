@@ -61,7 +61,8 @@ sudo bash backup/backup-restore.sh --domain=example.com --skip-files
 ```
 
 The restore script:
-1. Extracts files (preserves full paths, owned by the site user)
+1. Checks the file archive, then extracts it into the site's folder. Files
+   created after the backup stay; they are not deleted
 2. Imports the database via `wp db import`
 3. Flushes WordPress and LiteSpeed caches
 4. Fixes file ownership

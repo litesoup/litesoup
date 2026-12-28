@@ -9,65 +9,45 @@ nav_order: 7
 A collection of real things that have gone wrong, and how to fix them. Each
 section follows the same shape: **Symptom**, **Cause**, **Fix**. If you hit
 something that isn't here, open an issue at
-[codetot-web/litesoup](https://github.com/codetot-web/litesoup/issues) — most
+[litesoup/litesoup](https://github.com/litesoup/litesoup/issues) — most
 entries on this page started life as a bug report.
 
 ---
 
-## 1. `Unable to locate package php8.2-fpm` during install
+## 1. `no usable repository for PHP X.Y` during install
 
-**Symptom.** `install/install-stack.sh` aborts in stage 2 (PHP install) with:
+**Symptom.** `install/install-stack.sh` aborts in stage 2 (PHP install) with
+`php: no usable repository for PHP 8.4`.
 
-```
-E: Unable to locate package php8.2-fpm
-```
+**Cause.** Neither packages.sury.org nor the CloudPanel mirror could be used.
+The lines above the error say why: the host is unreachable, the signing key
+changed, or the repository has no build for this Ubuntu release.
 
-**Cause.** Your VPS can't reach `ppa.launchpadcontent.net`. This bites
-DigitalOcean Singapore droplets and a handful of other regions where the
-launchpad CDN is firewalled or routes badly. The PPA appears to register
-cleanly (apt-get update returns 0 with warnings) but the package index never
-makes it into the cache, so the next `apt-get install` can't find anything.
-
-**Fix.** Force the CloudPanel mirror, which serves byte-equivalent Sury PHP
-builds from CloudFront:
-
-```bash
-LITESOUP_PPA_FORCE_MIRROR=cloudpanel sudo bash install/install-stack.sh
-```
-
-Same package names, same versions (suffix `+clp-noble` instead of upstream),
-GPG key pinned. This was added in **v0.5.1** specifically to unblock these
-networks. As of v0.5.1+ the installer will also auto-fall-back if it detects
-the launchpad URL is unreachable — but forcing it skips the timeout entirely
-(useful in CI).
+**Fix.** Check that the server can reach
+`https://packages.sury.org/php/dists/noble/InRelease` (`resolute` on 26.04), then run the installer
+again. A key fingerprint mismatch needs a review, not a retry: the pinned
+fingerprints are in `install/lib/apt.sh`.
 
 ---
 
-## 2. `php8.2-imagick` or `php8.2-redis` skipped with a warning
+## 2. `php8.4-imagick` or `php8.4-redis` skipped with a warning
 
 **Symptom.** Toward the end of the PHP stage you see something like:
 
 ```
-WARN: apt: php8.2-imagick has no Candidate -- skipping (optional)
-WARN: apt: php8.2-redis has no Candidate -- skipping (optional)
+WARN: apt: php8.4-imagick has no Candidate -- skipping (optional)
+WARN: apt: php8.4-redis has no Candidate -- skipping (optional)
 ```
 
-**Cause.** You're installing through the CloudPanel mirror (either via
-`LITESOUP_PPA_FORCE_MIRROR=cloudpanel` or the auto-fallback). CloudPanel
-mirrors core PHP and the standard extension set, but **not** PECL extensions
-like `imagick` or `redis`. The launchpad PPA has them; CloudPanel doesn't.
+**Cause.** Before v0.12.0 a bug reported these packages as missing even when the
+repository had them. Servers on `ppa:ondrej/php` were installed without them.
+CloudPanel builds showed the same warning, but they have both extensions built
+in; check with `php8.4 -m`.
 
-**Fix.** This is expected and the stack handles it for you:
-
-- **Redis Object Cache plugin** automatically falls back to the bundled
-  Predis pure-PHP client. Slower than the C extension, but functional.
-- **Image processing** falls back to GD (already installed as a CORE
-  extension). Plenty of WP themes never touch ImageMagick.
-
-If you genuinely need the C extensions (e.g. you're processing thousands of
-images per hour and Predis is too slow), use the launchpad PPA directly by
-re-running install on a network where launchpad is reachable, or install the
-extensions by hand from a different repo.
+**Fix.** Move the server to packages.sury.org with
+`sudo bash install/migrate-php-repo.sh`, then run
+`sudo apt-get install php8.4-redis php8.4-imagick`. Until then WP Redis Object
+Cache uses its bundled Predis client, and image processing uses GD.
 
 ---
 
@@ -107,7 +87,7 @@ sudo systemctl reload ssh
 
 ## 4. `bash site-create.sh` errors with "WordPress files seem to already be present"
 
-**Symptom.** Re-running `site/site-create.sh --domain=example.com` against a
+**Symptom.** Re-running `site/site-create.sh --name=myapp --domain=example.com` against a
 domain that already exists fails partway through with a wp-cli message about
 WordPress files already being present in the docroot.
 
@@ -144,7 +124,7 @@ generated a **new** password and wrote it to `wp-config.php`. Mismatch =
 root). Re-run `site-create.sh` for the affected domain:
 
 ```bash
-sudo bash site/site-create.sh --domain=example.com
+sudo bash site/site-create.sh --name=myapp --domain=example.com
 ```
 
 v0.4.1+ both reuses the existing wp-config password AND emits an `ALTER USER`
@@ -205,13 +185,11 @@ sudo fail2ban-client status sshd       # confirm port matches sshd_config
 `integration-install-stack` for ages, eventually times out or finishes after
 ~5 minutes mostly waiting on apt.
 
-**Cause.** GitHub's `ubuntu-24.04` runners can't reach
-`ppa.launchpadcontent.net` reliably from every region. Each install attempt
-burns the launchpad TLS-handshake timeout before falling back to the
-CloudPanel mirror.
+**Cause.** The job installs the whole stack from apt, several times, inside a
+container. Slow package downloads make up most of it.
 
-**Fix.** Skip the launchpad probe entirely by setting the env var at the job
-level. See `.github/workflows/ci.yml` for the exact wiring — it's a one-liner:
+**Fix.** If packages.sury.org is slow from your runners, use the CloudPanel
+mirror by setting this at the job level:
 
 ```yaml
 jobs:
@@ -219,8 +197,6 @@ jobs:
     env:
       LITESOUP_PPA_FORCE_MIRROR: cloudpanel
 ```
-
-This is what litesoup's own CI uses.
 
 ---
 
@@ -258,6 +234,6 @@ sudo bash audit/audit-performance.sh --service=all
   release notes, so a search for your error message often turns up the
   version that fixed it.
 - Open a bug at
-  [codetot-web/litesoup/issues](https://github.com/codetot-web/litesoup/issues)
+  [litesoup/litesoup/issues](https://github.com/litesoup/litesoup/issues)
   with: your `cat VERSION`, distro (`lsb_release -a`), and the last ~50 lines
   of `install-stack.sh` output.

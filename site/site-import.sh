@@ -16,7 +16,7 @@
 #   --old-url=URL        Required. The site's previous URL for search-replace.
 #   --cdn-domain=DOMAIN  CDN domain for uploads (sets CDN_DOMAIN in wp-config).
 #   --user=NAME          System user (default: litesoup; created if missing).
-#   --php=X.Y            PHP version (default: 8.2).
+#   --php=X.Y            PHP version (default: 8.4).
 #   --tier=TIER          FPM pool tier: small|medium|large (default: small).
 #   --tls=MODE           TLS mode: letsencrypt|self-signed|none (default: none).
 #   --email=ADDR         Required when --tls=letsencrypt.
@@ -40,6 +40,10 @@ source "${REPO_ROOT}/install/lib/users.sh"
 source "${REPO_ROOT}/install/lib/php.sh"
 # shellcheck source=../install/lib/mariadb.sh
 source "${REPO_ROOT}/install/lib/mariadb.sh"
+# shellcheck source=../install/lib/certbot.sh
+source "${REPO_ROOT}/install/lib/certbot.sh"
+# shellcheck source=../install/lib/redis.sh
+source "${REPO_ROOT}/install/lib/redis.sh"
 # shellcheck source=./_vhost_render.sh
 source "${REPO_ROOT}/site/_vhost_render.sh"
 
@@ -90,7 +94,7 @@ Options:
   --git-branch=BRANCH  Git branch/tag/SHA (default: repo default).
   --cdn-domain=DOMAIN  CDN domain for uploads (sets CDN_DOMAIN in wp-config).
   --user=NAME          System user (default: litesoup).
-  --php=X.Y            PHP version (default: 8.2).
+  --php=X.Y            PHP version (default: 8.4).
   --tier=TIER          FPM pool tier: small|medium|large (default: small).
   --tls=MODE           TLS: letsencrypt|self-signed|none (default: none).
   --email=ADDR         Required when --tls=letsencrypt.
@@ -192,17 +196,16 @@ db_ident_for() {
   echo "wp_$(echo "${s}" | tr -c 'a-zA-Z0-9' '_' | cut -c1-29)"
 }
 
-# auto_detect_table_prefix — read the first few lines of a SQL dump to find
-# the WordPress table prefix. Looks for `CREATE TABLE wp_*` patterns.
+# auto_detect_table_prefix DUMP — the WordPress table prefix of a SQL dump, from
+# the name of its usermeta table: every site has exactly one, also in multisite.
+# Prints wp_ when there is none.
 auto_detect_table_prefix() {
-  local dump="$1"
-  local prefix
-  if [[ "${dump}" == *.gz ]]; then
-    prefix="$(gunzip -c "${dump}" 2>/dev/null | grep -oE 'CREATE TABLE `[^`]+_' | head -1 | sed 's/CREATE TABLE `//;s/_$//')"
-  else
-    prefix="$(grep -oE 'CREATE TABLE `[^`]+_' "${dump}" | head -1 | sed 's/CREATE TABLE `//;s/_$//')"
-  fi
-  printf '%s_' "${prefix:-wp}"
+  local dump="$1" prefix
+  local reader=(cat)
+  [[ "${dump}" == *.gz ]] && reader=(gunzip -c)
+  prefix="$("${reader[@]}" "${dump}" \
+    | sed -nE 's/^CREATE TABLE (IF NOT EXISTS )?`([^`]*)usermeta`.*/\2/p' | tail -1)"
+  printf '%s' "${prefix:-wp_}"
 }
 
 # create_database — create MariaDB database + user (same pattern as site-create).
@@ -244,10 +247,10 @@ import_dump() {
 
   log_info "site-import: importing ${dump} into ${db}..."
   if [[ "${dump}" == *.gz ]]; then
-    gunzip -c "${dump}" | mariadb "${db}" 2>/dev/null \
+    gunzip -c "${dump}" | mariadb_root "${db}" \
       || { log_error "site-import: SQL import failed"; exit 1; }
   else
-    mariadb "${db}" < "${dump}" 2>/dev/null \
+    mariadb_root "${db}" < "${dump}" \
       || { log_error "site-import: SQL import failed"; exit 1; }
   fi
   log_info "site-import: database import complete"
@@ -319,12 +322,12 @@ _inject_cache_constants() {
   local salt
   salt="$(tr -dc 'a-f0-9' </dev/urandom | head -c 64 || true)"
   sudo -H -u "${user}" wp --path="${docroot}" config set \
-    WP_CACHE_KEY_SALT "${salt}" --type=constant --add 2>/dev/null || true
+    WP_CACHE_KEY_SALT "${salt}" --type=constant --add >/dev/null 2>\&1 || true
 
   # Inject CDN_DOMAIN if provided
   if [ -n "${CDN_DOMAIN}" ]; then
     sudo -H -u "${user}" wp --path="${docroot}" config set \
-      CDN_DOMAIN "${CDN_DOMAIN}" --type=constant --add 2>/dev/null || true
+      CDN_DOMAIN "${CDN_DOMAIN}" --type=constant --add >/dev/null 2>\&1 || true
   fi
 
   # Inject Redis config if available
@@ -332,9 +335,9 @@ _inject_cache_constants() {
     local rpwd
     rpwd="$(. "${REDIS_ENV_FILE}" && printf '%s' "${REDIS_PASSWORD:-}")"
     if [ -n "${rpwd}" ]; then
-      sudo -H -u "${user}" wp --path="${docroot}" config set WP_REDIS_HOST "127.0.0.1" --type=constant --add 2>/dev/null || true
-      sudo -H -u "${user}" wp --path="${docroot}" config set WP_REDIS_PORT "6379" --type=constant --add 2>/dev/null || true
-      sudo -H -u "${user}" wp --path="${docroot}" config set WP_REDIS_PASSWORD "${rpwd}" --type=constant --add 2>/dev/null || true
+      sudo -H -u "${user}" wp --path="${docroot}" config set WP_REDIS_HOST "127.0.0.1" --type=constant --add >/dev/null 2>\&1 || true
+      sudo -H -u "${user}" wp --path="${docroot}" config set WP_REDIS_PORT "6379" --type=constant --add >/dev/null 2>\&1 || true
+      sudo -H -u "${user}" wp --path="${docroot}" config set WP_REDIS_PASSWORD "${rpwd}" --type=constant --add >/dev/null 2>\&1 || true
     fi
   fi
 }

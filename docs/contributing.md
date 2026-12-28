@@ -15,7 +15,7 @@ we use day to day so your first PR feels familiar.
 
 ```bash
 # Clone with submodules — bats-core lives in test/bats/bats-core
-git clone --recurse-submodules https://github.com/codetot-web/litesoup.git
+git clone --recurse-submodules https://github.com/litesoup/litesoup.git
 cd litesoup
 
 # Branch off main, naming it after the issue you're closing
@@ -51,8 +51,16 @@ shellcheck -x -e SC1091 install/install-stack.sh install/lib/*.sh \
 
 # (c) Docker integration — minutes. Spins a real systemd container and
 #     runs install-stack + site create/delete end-to-end.
-./test/docker/run-integration.sh 01_install_stack.sh 02_site_create.sh 03_site_delete.sh
+./test/docker/run-integration.sh 01_install_stack.sh 02_site_create.sh 03_site_delete.sh 04_fail2ban.sh 06_laravel_git_webhook.sh 07_backup_restore.sh 08_site_import.sh
+
+# The same on Ubuntu 26.04 (the default is 24.04):
+UBUNTU_VERSION=26.04 ./test/docker/run-integration.sh 01_install_stack.sh 02_site_create.sh 03_site_delete.sh 04_fail2ban.sh 06_laravel_git_webhook.sh 07_backup_restore.sh 08_site_import.sh
 ```
+
+CI runs these scripts, except `06_laravel_git_webhook.sh`, on both releases, so a change has to work on 24.04
+and 26.04. A separate job installs PHP from the CloudPanel mirror on 24.04 and
+runs `05_migrate_php_repo.sh`. The 26.04 image uses `sudo-rs`, like a 26.04
+server.
 
 The integration test needs Docker running (Docker Desktop or OrbStack on
 macOS; Docker Engine on Linux). If you don't have it locally, push and
@@ -98,7 +106,7 @@ Bats tests should source `install/lib/common.sh` in a subshell and assert
 on observable behavior — see `test/bats/unit_common.bats` for the style.
 Integration tests run inside a systemd-enabled container and exercise the
 real apt + systemctl path. Acceptance tests run on a real Ubuntu VPS and
-catch things Docker can't (PPA reachability, real systemd-resolved, real
+catch things Docker can't (package repository reachability, real systemd-resolved, real
 TLS cert issuance) — required for any change that touches `install-stack.sh`.
 
 ## 5. Multi-agent dispatch pattern

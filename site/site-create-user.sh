@@ -29,7 +29,7 @@ NAME=""
 SSH_KEY=""
 DOMAIN=""
 FRAMEWORK="wordpress"
-PHP_VERSION="${PHP_VERSION_DEFAULT:-8.2}"
+PHP_VERSION="${PHP_VERSION_DEFAULT:-8.4}"
 POOL_TIER="medium"
 TLS_MODE="none"
 TLS_EMAIL=""
@@ -49,7 +49,7 @@ Required:
 Optional:
   --domain=<domain>   Domain for the site (creates a site automatically)
   --framework=<type>  Site framework: wordpress (default) or generic
-  --php=<version>     PHP version (default: 8.2)
+  --php=<version>     PHP version (default: 8.4)
   --tier=<tier>       PHP-FPM pool tier: small, medium, large (default: medium)
   --tls=<mode>        TLS mode: none (default), self-signed, letsencrypt
   --email=<email>     Email for Let's Encrypt (required if --tls=letsencrypt)

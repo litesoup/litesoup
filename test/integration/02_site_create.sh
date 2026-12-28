@@ -32,7 +32,7 @@ db=$(mysql --defaults-file=/root/.litesoup-mariadb-root -Nse \
 [ "$(stat -c '%U:%G' /home/litesoup/webapps/example-test/wp-config.php)" = "litesoup:litesoup" ]
 
 # PHP-FPM socket the vhost points to actually exists and is owned correctly
-[ -S /run/php/litesoup-php8.2-fpm.sock ]
+[ -S /run/php/litesoup-php8.4-fpm.sock ]
 
 # --- Plan I.F: WP_CACHE_KEY_SALT + WP_REDIS_* injection ---
 

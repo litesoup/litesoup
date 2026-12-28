@@ -9,6 +9,10 @@ LITESOUP_MARIADB_SH=1
 
 MARIADB_ROOT_PW_FILE="/root/.litesoup-mariadb-root"
 
+# Database logins of laravel/generic sites, one <db>.env each (root only).
+# WordPress sites keep theirs in wp-config.php. Overridable for bats.
+DB_CREDS_DIR="${LITESOUP_DB_CREDS_DIR:-/etc/litesoup/db}"
+
 _gen_pw() { tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32 || true; }
 
 ensure_mariadb() {

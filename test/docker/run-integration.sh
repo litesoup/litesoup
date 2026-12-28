@@ -13,10 +13,12 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 if [ "$#" -lt 1 ]; then
   echo "usage: run-integration.sh <script-name> [<script-name> ...]" >&2
   echo "  Multiple scripts run sequentially in the SAME container -- one bring-up," >&2
-  echo "  one apt install, one PPA fetch (matters for CloudPanel mirror politeness)." >&2
+  echo "  one apt install, one PHP download." >&2
   exit 64
 fi
-IMG="litesoup-test:ubuntu2404-systemd"
+# Ubuntu release to test on: 24.04 (default) or 26.04.
+UBUNTU_VERSION="${UBUNTU_VERSION:-24.04}"
+IMG="litesoup-test:ubuntu${UBUNTU_VERSION}-systemd"
 NAME="litesoup-test"
 
 cd "${REPO_ROOT}/test/docker"
@@ -25,7 +27,7 @@ cd "${REPO_ROOT}/test/docker"
 docker rm -f "${NAME}" >/dev/null 2>&1 || true
 
 # Build (cached after the first run)
-docker build -t "${IMG}" -f Dockerfile.ubuntu2404-systemd .
+docker build --build-arg "UBUNTU_VERSION=${UBUNTU_VERSION}" -t "${IMG}" -f Dockerfile.ubuntu-systemd .
 
 # Run with the flags systemd-in-Docker requires.
 # --cgroupns=host: systemd needs to see the host's cgroup tree
@@ -66,8 +68,8 @@ docker cp "${REPO_ROOT}/." "${NAME}:/opt/litesoup/"
 
 # Propagate selected LITESOUP_* env vars from the host (CI workflow) into
 # the container so install/lib/apt.sh sees them. Currently only
-# LITESOUP_PPA_FORCE_MIRROR is honored -- it's the env-var fast path that
-# skips the slow launchpad attempt on CI runners.
+# LITESOUP_PPA_FORCE_MIRROR is honored -- it picks the CloudPanel mirror instead
+# of packages.sury.org.
 DOCKER_ENV_ARGS=()
 # shellcheck disable=SC2043  # loop is intentional shape for future env-var additions
 for _var in LITESOUP_PPA_FORCE_MIRROR; do

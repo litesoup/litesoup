@@ -493,3 +493,28 @@ SH
   [ "${output}" = "555" ]
   rm -rf "${tmpdir}"
 }
+
+# --- harden-fail2ban.sh: jails that read log files ---
+
+@test "harden-fail2ban sets backend = polling on every jail with a logpath" {
+  # Ubuntu 24.04 defaults all jails to the systemd backend, which silently
+  # ignores logpath -- the jail loads but never bans.
+  local logpaths polls
+  logpaths="$(grep -c '^logpath = ' "${REPO_ROOT}/harden/harden-fail2ban.sh")"
+  polls="$(grep -B1 '^logpath = ' "${REPO_ROOT}/harden/harden-fail2ban.sh" | grep -c '^backend = polling$')"
+  [ "${logpaths}" -ge 3 ]
+  [ "${logpaths}" = "${polls}" ]
+}
+
+@test "fail2ban port detection survives a failing sshd -T" {
+  # sshd -T fails while /run/sshd is missing: socket-activated SSH that nobody
+  # has connected to yet. That aborted --skip-hardening installs.
+  local fn
+  fn="$(sed -n '/^detect_ssh_port()/,/^}/p' "${REPO_ROOT}/harden/harden-fail2ban.sh")"
+  run bash -c "source ${REPO_ROOT}/install/lib/common.sh
+    sshd() { return 255; }
+    ${fn}
+    port=\"\$(detect_ssh_port)\"; echo \"port=\${port}\""
+  [ "$status" -eq 0 ]
+  assert_output --partial "port="
+}

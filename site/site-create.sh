@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# site/site-create.sh -- create a WordPress site (Plan I.A: PHP 8.2 only).
+# site/site-create.sh -- create a WordPress site.
 # Sites live at /home/<user>/webapps/<domain>/, owned by <user>:<user>.
 # PHP runs in the per-user FPM pool (created on demand).
 # Usage:
@@ -85,10 +85,12 @@ Usage: sudo bash site-create.sh --name=NAME --domain=DOMAIN [--user=NAME] [--php
   --email=ADDR   Required when --tls=letsencrypt; LE expiry notices go here
   --framework=FRAMEWORK  Site framework (default: wordpress).
                  wordpress: download WP + wp-config setup (existing behaviour)
-                 laravel:   composer create-project + artisan key:generate
-                 generic:   empty docroot, no framework-specific steps
-  --git-repo=URL Clone this Git repo into the docroot instead of downloading
-                 a fresh WordPress. Accepts https:// and git@... URLs.
+                 laravel:   new Laravel project, or your own with --git-repo:
+                            composer install, .env with the DB login, app key
+                 generic:   no framework-specific steps
+                 For laravel and generic Apache serves the public/ folder.
+  --git-repo=URL Clone this Git repo into the docroot instead of a fresh
+                 WordPress/Laravel. Accepts https:// and git@... URLs.
   --waf           Enable 6G firewall for this site (blocks exploit scanners, bad bots, spam referers)
   --git-branch=B Branch/tag/SHA to check out (default: repo default branch)
 
@@ -162,6 +164,38 @@ db_ident_for() {
   echo "wp_$(echo "${s}" | tr -c 'a-zA-Z0-9' '_' | cut -c1-29)"
 }
 
+# saved_db_password USER -- DB password of an existing laravel/generic site, from
+# the app's own .env (the operator may have changed it there) or from the
+# credentials file. Only accepts values our own generator could produce, because
+# the result goes into SQL.
+saved_db_password() {
+  local user="$1" f pw
+  for f in "/home/${SITE_USER}/webapps/${SITE_NAME}/.env" "${DB_CREDS_DIR}/${user}.env"; do
+    [ -f "${f}" ] || continue
+    [ "$(_env_value "${f}" DB_USERNAME)" = "${user}" ] || continue
+    pw="$(_env_value "${f}" DB_PASSWORD)"
+    if [[ "${pw}" =~ ^[A-Za-z0-9]{16,}$ ]]; then
+      printf '%s' "${pw}"
+      return 0
+    fi
+    log_warn "site-create: cannot reuse DB_PASSWORD from ${f} (needs 16+ letters and digits)"
+  done
+}
+
+# _env_value FILE KEY -- value of KEY in a .env file, without quotes.
+_env_value() {
+  awk -v k="$2" 'index($0, k "=") == 1 {
+    v = substr($0, length(k) + 2); gsub(/^["\047]|["\047\r]+$/, "", v); print v; exit }' "$1"
+}
+
+save_db_credentials() {
+  local file="${DB_CREDS_DIR}/$1.env"
+  install -d -m 0700 "${DB_CREDS_DIR}"
+  ( umask 077
+    printf 'DB_HOST=localhost\nDB_DATABASE=%s\nDB_USERNAME=%s\nDB_PASSWORD=%s\n' \
+      "$1" "$1" "$2" > "${file}" )
+}
+
 create_database() {
   local db user pw
   db="$(db_ident_for "${SITE_NAME}")"
@@ -199,6 +233,9 @@ create_database() {
       pw=""
     fi
   fi
+  if [ -z "${pw}" ] && [ "${FRAMEWORK:-wordpress}" != "wordpress" ]; then
+    pw="$(saved_db_password "${user}")"
+  fi
   if [ -z "${pw}" ]; then
     pw="$(set +o pipefail; LC_ALL=C tr -dc 'A-Za-z0-9' </dev/urandom 2>/dev/null | head -c 24)"
     [ "${#pw}" -eq 24 ] || { log_error "site-create: failed to generate 24-char DB password (got '${#pw}' chars)"; exit 1; }
@@ -208,6 +245,11 @@ create_database() {
     log_info "[DRYRUN] would create db ${db} and user ${user}"
     DB_NAME="${db}"; DB_USER="${user}"; DB_PASS="dryrun"
     return 0
+  fi
+
+  # Saved first, so a run that stops later still leaves a known password.
+  if [ "${FRAMEWORK:-wordpress}" != "wordpress" ]; then
+    save_db_credentials "${user}" "${pw}"
   fi
 
   # CREATE USER IF NOT EXISTS doesn't update an existing user's password.
@@ -239,6 +281,21 @@ create_docroot() {
   if [ "${DRY_RUN}" != "1" ]; then
     install -d -o "${SITE_USER}" -g "${SITE_USER}" -m 0755 "${VHOST_DOCROOT}"
   fi
+}
+
+# git clone and composer create-project need an empty target, but create_docroot
+# already made public/ so that Apache and the Let's Encrypt check had a folder to
+# use. rmdir only removes it while it is still empty.
+release_empty_public_dir() {
+  [ "${VHOST_DOCROOT}" != "${DOCROOT}" ] || return 0
+  rmdir "${VHOST_DOCROOT}/.well-known/acme-challenge" "${VHOST_DOCROOT}/.well-known" \
+    "${VHOST_DOCROOT}" 2>/dev/null || true
+}
+
+ensure_public_dir() {
+  [ ! -d "${VHOST_DOCROOT}" ] || return 0
+  log_warn "site-create: the repository has no public/ folder -- created an empty one, which is what Apache serves"
+  install -d -o "${SITE_USER}" -g "${SITE_USER}" -m 0755 "${VHOST_DOCROOT}"
 }
 
 ensure_htaccess() {
@@ -319,15 +376,40 @@ init_submodules() {
   fi
 }
 
+# trust_git_host -- save the SSH host key of a git@HOST:... repository for the site
+# user. Without it, git stops at "Host key verification failed", now and at every
+# later pull. Like answering "yes" at a first ssh login.
+trust_git_host() {
+  local host ssh_dir="/home/${SITE_USER}/.ssh" keys
+  [[ "${GIT_REPO}" =~ ^git@([^:/]+): ]] || return 0
+  host="${BASH_REMATCH[1]}"
+  ! sudo -H -u "${SITE_USER}" ssh-keygen -F "${host}" >/dev/null 2>&1 || return 0
+  keys="$(ssh-keyscan -T 10 "${host}" 2>/dev/null || true)"
+  if [ -z "${keys}" ]; then
+    log_warn "site-create: could not read the SSH host key of ${host}"
+    return 0
+  fi
+  # The home folder belongs to root when the user has an SFTP chroot.
+  [ -d "${ssh_dir}" ] || install -d -m 0700 -o "${SITE_USER}" -g "${SITE_USER}" "${ssh_dir}"
+  printf '%s\n' "${keys}" | sudo -H -u "${SITE_USER}" tee -a "${ssh_dir}/known_hosts" >/dev/null
+  log_info "site-create: saved the SSH host key of ${host} (first use)"
+}
+
 clone_repo() {
-  local branch_args=()
+  local branch_args=() clone_error
   [ -n "${GIT_BRANCH}" ] && branch_args=(--branch "${GIT_BRANCH}")
 
   if [ "${DRY_RUN}" = "1" ]; then
     log_info "[DRYRUN] would git clone ${GIT_REPO}${GIT_BRANCH:+ (branch: ${GIT_BRANCH})} into ${DOCROOT} as ${SITE_USER}"
-    log_info "[DRYRUN] would create wp-config.php if absent; inject WP_CACHE_KEY_SALT + WP_REDIS_* constants"
+    case "${FRAMEWORK}" in
+      laravel) setup_laravel ;;
+      generic) setup_generic ;;
+      *) log_info "[DRYRUN] would create wp-config.php if absent; inject WP_CACHE_KEY_SALT + WP_REDIS_* constants" ;;
+    esac
     return 0
   fi
+
+  command -v git >/dev/null 2>&1 || ensure_pkgs git
 
   if [ -d "${DOCROOT}/.git" ]; then
     log_info "site-create: repo already cloned at ${DOCROOT} — pulling latest"
@@ -337,8 +419,13 @@ clone_repo() {
     # to prevent hanging indefinitely if the remote is unreachable.
     local clone_timeout=120
     log_info "site-create: cloning ${GIT_REPO} (timeout ${clone_timeout}s)..."
-    timeout "${clone_timeout}" sudo -H -u "${SITE_USER}" git clone \
-      --depth=1 "${branch_args[@]}" "${GIT_REPO}" "${DOCROOT}" 2>/dev/null || {
+    trust_git_host
+    release_empty_public_dir
+    # Only stderr goes into clone_error.
+    { clone_error="$(timeout "${clone_timeout}" sudo -H -u "${SITE_USER}" git clone \
+      --depth=1 ${branch_args[@]+"${branch_args[@]}"} "${GIT_REPO}" "${DOCROOT}" 2>&1 >&3)"; } 3>&1 || {
+      # A URL in the message may hold an access token.
+      printf '%s\n' "${clone_error}" | sed 's|://[^/@]*@|://***@|g' >&2
       log_error "site-create: git clone failed or timed out (${clone_timeout}s)"
       log_error "site-create: ${DOCROOT} exists but repo was not cloned"
       log_error "site-create: re-run with --git-repo after checking network or use a smaller repo"
@@ -347,6 +434,11 @@ clone_repo() {
   fi
 
   init_submodules
+
+  case "${FRAMEWORK}" in
+    laravel) ensure_public_dir; setup_laravel; return 0 ;;
+    generic) ensure_public_dir; setup_generic; return 0 ;;
+  esac
 
   # If the repo ships a wp-config.php, honour it and only inject cache constants.
   # Otherwise create a fresh config the same way download_wordpress does.
@@ -419,45 +511,134 @@ inject_cache_constants() {
 }
 
 # ── Laravel setup ──────────────────────────────────────────────────────────
-# Called when --framework=laravel. Runs composer create-project, artisan
-# key:generate, and storage:link in the site docroot.
+# Called when --framework=laravel. With --git-repo the code is already in place;
+# otherwise a new project is created. Then: dependencies, .env, app key, storage
+# link. Safe to re-run: an existing .env and APP_KEY are kept, and a new project
+# whose setup stopped half way is finished.
 setup_laravel() {
-  local app_dir="${DOCROOT}"
+  local app_dir="${DOCROOT}" env_file="${DOCROOT}/.env"
 
   if [ "${DRY_RUN}" = "1" ]; then
-    log_info "[DRYRUN] would composer create-project laravel/laravel in ${app_dir}"
+    if [ -n "${GIT_REPO}" ]; then
+      log_info "[DRYRUN] would composer install --no-dev in ${app_dir}"
+    else
+      log_info "[DRYRUN] would composer create-project laravel/laravel in ${app_dir}"
+    fi
+    log_info "[DRYRUN] would write the database login to ${env_file} if it is new"
     log_info "[DRYRUN] would php artisan key:generate in ${app_dir}"
     log_info "[DRYRUN] would php artisan storage:link in ${app_dir}"
     return 0
   fi
 
-  # Only create the project if the directory is empty (no .env, no artisan).
-  if [ -f "${app_dir}/artisan" ]; then
-    log_info "site-create: artisan already present -- skipping composer create-project"
+  # Run composer and artisan with the site's PHP version, not the server default.
+  local php="php${PHP_VERSION}" composer
+  # Exists from the start of create-project until .env has our settings.
+  local pending="${DB_CREDS_DIR}/${DB_NAME}.incomplete"
+  composer="$(command -v composer)" \
+    || { log_error "site-create: composer not found -- run install-stack.sh"; exit 1; }
+
+  if [ -n "${GIT_REPO}" ]; then
+    [ -f "${app_dir}/artisan" ] \
+      || { log_error "site-create: ${GIT_REPO##*@} has no artisan file -- use --framework=generic for other apps"; exit 1; }
+    if [ ! -f "${env_file}" ]; then
+      create_laravel_env "${env_file}"
+    fi
+    log_info "site-create: installing composer packages..."
+    sudo -H -u "${SITE_USER}" "${php}" "${composer}" install --no-interaction --no-dev \
+      --working-dir="${app_dir}" \
+      || { log_error "site-create: composer install failed"; exit 1; }
+    rm -f "${pending}"
   else
-    log_info "site-create: creating Laravel project via composer..."
-    sudo -H -u "${SITE_USER}" composer create-project --no-interaction \
-      laravel/laravel "${app_dir}" \
-      || { log_error "site-create: composer create-project failed"; exit 1; }
+    if [ -f "${app_dir}/artisan" ]; then
+      log_info "site-create: artisan already present -- skipping composer create-project"
+      if [ ! -f "${app_dir}/vendor/autoload.php" ]; then
+        log_info "site-create: installing missing composer packages..."
+        sudo -H -u "${SITE_USER}" "${php}" "${composer}" install --no-interaction \
+          --working-dir="${app_dir}" \
+          || { log_error "site-create: composer install failed"; exit 1; }
+      fi
+    else
+      log_info "site-create: creating Laravel project via composer..."
+      release_empty_public_dir
+      install -d -m 0700 "${DB_CREDS_DIR}"
+      : > "${pending}"
+      sudo -H -u "${SITE_USER}" "${php}" "${composer}" create-project --no-interaction \
+        laravel/laravel "${app_dir}" \
+        || { log_error "site-create: composer create-project failed -- run the same command again"; exit 1; }
+    fi
+    if [ -f "${pending}" ]; then
+      # The new project points at SQLite, which the stack does not install.
+      create_laravel_env "${env_file}"
+      rm -f "${pending}"
+      sudo -H -u "${SITE_USER}" "${php}" "${app_dir}/artisan" migrate --force \
+        || log_warn "site-create: artisan migrate failed -- run it again by hand"
+    fi
   fi
 
-  # Key generation (idempotent -- artisan skips if APP_KEY already set)
-  log_info "site-create: generating app key..."
-  sudo -H -u "${SITE_USER}" php -d allow_url_fopen=On \
-    "${app_dir}/artisan" key:generate \
-    || log_warn "site-create: artisan key:generate had warnings (non-fatal)"
+  # key:generate replaces an existing key, which would make encrypted data unreadable.
+  if [ -z "$(_env_value "${env_file}" APP_KEY)" ]; then
+    log_info "site-create: generating app key..."
+    sudo -H -u "${SITE_USER}" "${php}" "${app_dir}/artisan" key:generate --force \
+      || log_warn "site-create: artisan key:generate had warnings (non-fatal)"
+  fi
 
   # Storage link (idempotent -- artisan skips if link already exists)
   log_info "site-create: linking storage..."
-  sudo -H -u "${SITE_USER}" php "${app_dir}/artisan" storage:link \
+  sudo -H -u "${SITE_USER}" "${php}" "${app_dir}/artisan" storage:link \
     || log_warn "site-create: artisan storage:link had warnings (non-fatal)"
 
-  # Ensure /public/storage exists for the vhost
-  if [ ! -L "${VHOST_DOCROOT}/storage" ] && [ ! -d "${VHOST_DOCROOT}/storage" ]; then
-    log_info "site-create: storage symlink not in public/ -- creating manually"
-    sudo -H -u "${SITE_USER}" ln -sf \
-      "${app_dir}/storage/app/public" "${VHOST_DOCROOT}/storage" 2>/dev/null || true
+  if [ -n "${GIT_REPO}" ]; then
+    log_info "site-create: next, check ${env_file}, then run: sudo -H -u ${SITE_USER} ${php} ${app_dir}/artisan migrate --force"
   fi
+}
+
+# create_laravel_env FILE -- fill a new app's .env (from .env.example if there is
+# none yet) with the database login and production settings. Every read and write
+# runs as the site user, who controls this folder.
+create_laravel_env() {
+  local env_file="$1" src="$1" content scheme="http"
+  [ "${TLS_MODE}" = "none" ] || scheme="https"
+  [ -f "${src}" ] || src="${DOCROOT}/.env.example"
+  content=""
+  if [ -f "${src}" ]; then
+    content="$(sudo -H -u "${SITE_USER}" cat "${src}")"
+  else
+    log_warn "site-create: no .env.example in the app -- .env gets only the basic settings"
+  fi
+  content="$(printf '%s\n' "${content}" | _set_env_values \
+    "APP_ENV=production" "APP_DEBUG=false" "APP_URL=${scheme}://${DOMAIN}" \
+    "DB_CONNECTION=mysql" "DB_HOST=localhost" "DB_PORT=3306" \
+    "DB_DATABASE=${DB_NAME}" "DB_USERNAME=${DB_USER}" "DB_PASSWORD=${DB_PASS}")"
+  # artisan key:generate only fills in an existing APP_KEY line.
+  grep -q '^APP_KEY=' <<<"${content}" || content+=$'\nAPP_KEY='
+  sudo -H -u "${SITE_USER}" touch "${env_file}"
+  sudo -H -u "${SITE_USER}" chmod 0600 "${env_file}"
+  printf '%s\n' "${content}" | sudo -H -u "${SITE_USER}" tee "${env_file}" >/dev/null
+  log_info "site-create: wrote ${env_file} with the database login"
+}
+
+# _set_env_values KEY=VALUE... -- filter a .env file: replace each KEY where it
+# stands (also when commented out, as in Laravel's .env.example), else append it.
+# The pairs go through the environment, not awk's argv, to keep the password out
+# of the process list.
+_set_env_values() {
+  local pairs
+  pairs="$(printf '%s\n' "$@")"
+  PAIRS="${pairs}" awk '
+    BEGIN {
+      n = split(ENVIRON["PAIRS"], p, "\n")
+      for (i = 1; i <= n; i++) { k[i] = substr(p[i], 1, index(p[i], "=") - 1); at[k[i]] = i }
+    }
+    {
+      key = $0; sub(/^#?[ \t]*/, "", key); sub(/=.*/, "", key)
+      if (index($0, "=") && (key in at)) {
+        if (!(key in done)) print p[at[key]]
+        done[key] = 1
+        next
+      }
+      print
+    }
+    END { for (i = 1; i <= n; i++) if (!(k[i] in done)) print p[i] }'
 }
 
 # ── Generic setup ──────────────────────────────────────────────────────────
@@ -479,6 +660,12 @@ enable_system_wp_cron() {
     log_info "[DRYRUN] would set DISABLE_WP_CRON=true and add staggered cron for ${SITE_NAME}"
     return 0
   fi
+  # Without `crontab` (package `cron`) nothing would run the events, so keep
+  # WordPress's own cron, which runs on page loads.
+  if [ "${SITE_USER}" = "${DEFAULT_SITE_USER}" ] && ! command -v crontab >/dev/null 2>&1; then
+    log_warn "site-create: crontab not found (install the cron package) — ${SITE_NAME} runs WP-Cron on page loads"
+    return 0
+  fi
   # 1. DISABLE_WP_CRON=true as a REAL boolean (--raw; WP compares strictly, so a
   #    quoted 'true' string would NOT disable wp-cron).
   sudo -H -u "${SITE_USER}" wp --path="${DOCROOT}" config set DISABLE_WP_CRON true \
@@ -495,19 +682,10 @@ enable_system_wp_cron() {
     log_warn "site-create: skipping system cron for ${SITE_NAME} (owner ${SITE_USER} != ${DEFAULT_SITE_USER}); add a cron manually"
     return 0
   fi
-  # `crontab` comes from the `cron` package. A minimal image (or a box where cron
-  # was never installed) has no crontab binary, and the pipeline below would then
-  # abort the whole site-create under `set -e` — leaving a half-created site.
-  # Degrade to a warning: the site is still fully functional, WP-Cron just runs
-  # on page loads instead of the staggered system schedule.
-  if ! command -v crontab >/dev/null 2>&1; then
-    log_warn "site-create: crontab not found (cron package missing) — skipping system wp-cron for ${SITE_NAME}"
-    return 0
-  fi
   local runner=/opt/litesoup/wp-cron-runner.sh
   if [ ! -x "${runner}" ]; then
-    mkdir -p /var/log/wp-cron /run/locks
-    chown "${DEFAULT_SITE_USER}:${DEFAULT_SITE_USER}" /var/log/wp-cron /run/locks
+    mkdir -p /var/log/wp-cron
+    chown "${DEFAULT_SITE_USER}:${DEFAULT_SITE_USER}" /var/log/wp-cron
     install -m 0755 "${REPO_ROOT}/install/wp-cron-runner.sh" "${runner}" \
       || log_warn "site-create: could not install wp-cron runner"
   fi
@@ -557,7 +735,7 @@ main() {
   # generate the cert before any vhost work.
   if [ "${TLS_MODE}" = "letsencrypt" ]; then
     TLS_MODE="none" write_vhost          # render HTTP-only vhost first
-    certbot_obtain "${DOMAIN}" "${TLS_EMAIL}" "${DOCROOT}" \
+    certbot_obtain "${DOMAIN}" "${TLS_EMAIL}" "${VHOST_DOCROOT}" \
       || { log_error "site-create: LE failed for ${DOMAIN}; site exists with HTTP only. Run site-set-tls --tls=self-signed if you need TLS now."; exit 1; }
     write_vhost                           # re-render with HTTPS block
   elif [ "${TLS_MODE}" = "self-signed" ]; then
@@ -586,6 +764,9 @@ main() {
   log_info "site-create: ${DOMAIN} -> ${scheme}://${DOMAIN}${wp_path}"
   log_info "site-create: docroot ${DOCROOT}"
   log_info "site-create: framework ${FRAMEWORK}"
+  if [ "${FRAMEWORK}" != "wordpress" ]; then
+    log_info "site-create: database ${DB_NAME}, login saved in ${DB_CREDS_DIR}/${DB_USER}.env (root only)"
+  fi
   log_info "site-create: php ${PHP_VERSION} (socket $(php_fpm_socket_for_user "${SITE_USER}" "${PHP_VERSION}"))"
   log_info "site-create: tls ${TLS_MODE}"
   if [ -n "${GIT_REPO}" ]; then

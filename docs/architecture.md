@@ -17,7 +17,7 @@ Each site owner is a real Linux user. Their home directory holds the docroot, pl
 ```
 /home/<user>/                  0711 <user>:<user>
 ├── webapps/
-│   └── <domain>/              0755 <user>:<user>
+│   └── <name>/                0755 <user>:<user>
 │       ├── wp-config.php
 │       └── (WP core)
 ├── .php_tmp/                  0700 — open_basedir-only tmp
@@ -70,46 +70,66 @@ The patterns that enforce this:
 - **Service reloads, not restarts, when content changed.** `systemctl reload` preserves live connections — important for sshd (you're SSHed in right now), Apache (live HTTP requests), and PHP-FPM (in-flight pool workers).
 - **Marker files for managed sections.** Memcached's `/etc/memcached.conf` has a `# BEGIN litesoup` / `# END litesoup` block; everything else in the file is left alone, so an operator's hand-edits survive.
 - **Detect-and-no-op on tier changes.** `_php_pool_current_tier` parses `pm.max_children` from the existing pool conf and bails early if the tier hasn't changed, instead of rewriting the file and reloading FPM for nothing.
-- **Self-healing DB password reuse.** If `wp-config.php` already exists, `site-create.sh` parses its `DB_PASSWORD` and re-asserts it on MySQL via `ALTER USER`. A previous run that aborted between DB user creation and `wp-config` write doesn't leave the site stuck — the next run reconciles.
+- **Self-healing DB password reuse.** If `wp-config.php` already exists, `site-create.sh` parses its `DB_PASSWORD` and re-asserts it on MySQL via `ALTER USER`. A previous run that aborted between DB user creation and `wp-config` write doesn't leave the site stuck — the next run reconciles. Laravel and generic sites work the same way, with the app's `.env` or `/etc/litesoup/db/<database>.env`.
 - **`install -d -m 0700 -o user`** for directory creation. Sets ownership and mode atomically; safe to run on existing directories.
 
 The mental model: every script is a convergence step toward a desired state, never a one-shot setup recipe.
 
-## Stages 1–14: what install-stack does
+## Stages 1–18: what install-stack does
 
-`install-stack.sh` runs in 14 stages (8 with `--skip-hardening`). Order matters more than it looks.
+`install-stack.sh` runs in 18 stages. `--skip-hardening` skips the hardening stages (11–17) except fail2ban, and the log then counts to 11. Order matters more than it looks.
 
 | # | Stage | Why this order |
 |---|-------|----------------|
-| 1 | Apache (mpm_event + http2) | Everything else proxies to it, and stage 10 needs `/var/log/apache2/*error.log` to exist before fail2ban watches it. |
-| 2 | PHP-FPM (per requested version) | Each version installed via Ondrej PPA; vendor default pool disabled so every site must use a per-user pool. |
+| 1 | Apache (mpm_event + http2) | Everything else proxies to it, and stage 13 needs `/var/log/apache2/*error.log` to exist before fail2ban watches it. |
+| 2 | PHP-FPM (per requested version) | Each version installed from packages.sury.org; vendor default pool disabled so every site must use a per-user pool. |
 | 3 | Default site owner + per-user pool | Creates user `litesoup` with home, runtime dirs, and a pool at `PHP_VERSION_DEFAULT`. |
 | 4 | MariaDB | Random root password persisted to `/root/.litesoup-mariadb-root` (`0600`). |
 | 5 | wp-cli | Installed to `/usr/local/bin/wp` with sha512 verification. |
 | 6 | Certbot + LE auto-renewal timer | Pulled from Ubuntu archive, no PPA needed. |
 | 7 | Redis | RAM-tier-sized maxmemory: `<2G→128mb`, `2–8G→512mb`, `≥8G→2gb`. Override with `--redis-maxmemory=SIZE`. |
 | 8 | Memcached | UDP off (`-U 0`), loopback only (`-l 127.0.0.1`). |
-| 9 | harden-ssh | Disables Ubuntu 24.04 socket-activated SSH, switches to standalone sshd on the configured port, writes safe sshd defaults. Runs before the firewall (issue #75). |
-| 10 | harden-firewall (ufw) | Opens the sshd port + 80/443; deny everything else. |
-| 11 | harden-fail2ban | Watches Apache + sshd logs. Has to run after stage 1 so the log files exist. |
-| 12 | harden-unattended-upgrades | Security updates only. |
-| 13 | harden-apache | `ServerTokens Prod`, security headers, mod_status restricted to local. |
-| 14 | harden-php | Global php.ini hardening per installed version. |
-| 15 | harden-user | Provisions `litesoup` SSH user + sudo (only when `--ssh-key` passed). |
+| 9 | Composer | For PHP apps deployed from git. |
+| 10 | Node.js + npm | For sites that build assets on the server. |
+| 11 | harden-ssh | Disables Ubuntu's socket-activated SSH, switches to standalone sshd on the configured port, writes safe sshd defaults. Runs before the firewall (issue #75). |
+| 12 | harden-firewall (ufw) | Opens the sshd port + 80/443; deny everything else. |
+| 13 | harden-fail2ban | Watches Apache + sshd logs. Has to run after stage 1 so the log files exist. |
+| 14 | harden-unattended-upgrades | Security updates only. |
+| 15 | harden-apache | `ServerTokens Prod`, security headers, mod_status restricted to local. |
+| 16 | harden-php | Global php.ini hardening per installed version. |
+| 17 | harden-user | Provisions `litesoup` SSH user + sudo (only when `--ssh-key` passed). |
+| 18 | Backup scripts + notification | Runs with or without hardening. Logged as `stage 19/18`; nothing is scheduled until you run `backup-install.sh`. |
+
+Stage 17 also copies the scripts to `/usr/lib/litesoup` and installs the `litesoup` CLI.
 
 After hardening, install-stack runs `verify_ssh_access`: it confirms sshd
 is listening on the configured port, UFW allows it, and `ssh.socket` is
 disabled — aborting rather than declaring success if the operator is about
 to be locked out (issue #75).
 
-The "services first, lock down second" ordering is deliberate: every hardening stage depends on the thing it's hardening already being installed and configured. Reorder this and stage 10 fails because there are no Apache logs yet.
+The "services first, lock down second" ordering is deliberate: every hardening stage depends on the thing it's hardening already being installed and configured. Reorder this and stage 13 fails because there are no Apache logs yet.
 
 **SSH gotcha (v0.7.1):** the default SSH hardening no longer disables password auth or root login (v0.7.0 did, and locked an operator out of `web-1.example.com`). To opt back into the strict v0.7.0 posture, run `harden-ssh.sh --no-password-auth --no-root-login` explicitly. Always have an SSH key on the box before running install-stack — even with the gentler default, you don't want to find out the hard way that your bootstrap method was the only thing keeping you in.
 
-## The CloudPanel mirror story
+## Supported Ubuntu releases
 
-Ubuntu's PHP packages stop at whatever was current when the LTS was cut. To install PHP 8.0–8.5 side by side, litesoup uses the [Ondrej Surý PPA](https://launchpad.net/~ondrej/+archive/ubuntu/php). The problem: `ppa.launchpadcontent.net` is unreachable from roughly 10% of networks — many CI runners, several Southeast Asian VPS providers, and at least one DigitalOcean region. We hit this on `web-1.example.com` (DO Singapore), where every `apt-get update` against launchpad hangs for 60–120s before timing out. There is no good upstream fix.
+`SUPPORTED_UBUNTU_VERSIONS` in `install/lib/distro.sh` lists the releases the installer accepts: 24.04 and 26.04. `require_supported_ubuntu` reads `/etc/os-release` and stops on anything else.
 
-So `install/lib/apt.sh` does this: it tries `add-apt-repository ppa:ondrej/php` first, then probes whether the registered URL is actually reachable (an `apt-get update` succeeding doesn't prove the repo is fetchable — apt happily caches stale state). If launchpad is unreachable, it falls back to [packages.cloudpanel.io](https://packages.cloudpanel.io), which mirrors the same Sury packages over a CloudFront-backed CDN. Same packages, byte-equivalent (signed by Sury's GPG key), but reachable from networks that launchpad isn't. The PECL extensions (`imagick`, `redis`) aren't in the CloudPanel mirror — when they're skipped, WP Redis Object Cache falls back to the bundled Predis client (slower but functional), and image processing falls back to GD (already in core).
+The scripts have no branches per release. What differs is handled where it occurs:
 
-You can force the mirror up front by setting `LITESOUP_PPA_FORCE_MIRROR=cloudpanel` in the environment, which skips the launchpad probe entirely and saves 60–120s on hosts you already know are blocked.
+- **PHP repository.** The suite is the codename from `/etc/os-release` (`noble` or `resolute`).
+- **Memcached.** The package also listens on `::1`, and Memcached exits if it cannot bind an address. `memcached_desired_conf` removes the packaged `-l` lines so it starts without IPv6.
+- **SSH port.** `sshd -T` fails while `/run/sshd` is missing, which is normal with socket-activated SSH until someone connects. `detect_ssh_port` then reads `sshd_config`.
+- **sudo.** 26.04 uses `sudo-rs`. The scripts only use `sudo -u USER` and `sudo -H -u USER`, which it supports.
+
+To add a release, extend the list, add it to the CI matrix, and check that packages.sury.org has its codename.
+
+## Where PHP comes from
+
+Ubuntu ships one PHP version per release. To install PHP 8.3–8.5 side by side, litesoup uses [packages.sury.org](https://packages.sury.org/php/), Ondřej Surý's own repository. Up to v0.11.0 it used his Launchpad PPA; that PPA is now labelled deprecated and has had no builds since 2026-11-20.
+
+`ensure_php_repo` in `install/lib/apt.sh` checks the signing key against a pinned fingerprint, writes `/etc/apt/sources.list.d/litesoup-php.sources`, and then checks that the repository really offers the requested `phpX.Y-fpm`. A reachable repository can still be empty, and Ubuntu has a PHP package of its own that would hide the problem.
+
+If that check fails, it falls back to the CloudPanel mirror, which repackages the same builds behind CloudFront. The mirror puts `redis`, `imagick` and `memcached` inside `phpX.Y-fpm` and loads them from `php.ini`, so the installer does not add those packages there. Set `LITESOUP_PPA_FORCE_MIRROR=cloudpanel` to choose the mirror directly.
+
+A server that already has the PPA or the mirror keeps it until someone runs `install/migrate-php-repo.sh`.

@@ -57,10 +57,20 @@ STUB
   }
 }
 
+@test "run-integration.sh builds the image for UBUNTU_VERSION" {
+  write_docker_stub "${BATS_TEST_TMPDIR}"
+  sed -i '2i echo "$*" >> "${DOCKER_LOG}"' "${BATS_TEST_TMPDIR}/docker"
+  export DOCKER_LOG="${BATS_TEST_TMPDIR}/calls"
+  UBUNTU_VERSION=26.04 PATH="${BATS_TEST_TMPDIR}:${PATH}" \
+    bash "${REPO_ROOT}/test/docker/run-integration.sh" 01_install_stack.sh >/dev/null 2>&1 || true
+  run -0 grep '^build' "${DOCKER_LOG}"
+  assert_output --partial "--build-arg UBUNTU_VERSION=26.04"
+}
+
 @test "integration test image installs openssh-server" {
   # install-stack runs harden-ssh.sh, which exits 1 when /etc/ssh/sshd_config.d
   # is missing. Real boxes always have openssh-server (it is how the operator
   # connects); omitting it from the image made the container diverge from
   # production and harden-ssh fail at stage 11.
-  grep -q 'openssh-server' "${REPO_ROOT}/test/docker/Dockerfile.ubuntu2404-systemd"
+  grep -q 'openssh-server' "${REPO_ROOT}/test/docker/Dockerfile.ubuntu-systemd"
 }

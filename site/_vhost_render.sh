@@ -5,10 +5,16 @@
 # write_vhost expects these vars in scope:
 #   DOMAIN, DOCROOT, VHOST_DOCROOT, SITE_USER, PHP_VERSION, TLS_MODE, REPO_ROOT, DRY_RUN
 #   SITE_NAME (optional; defaults to DOMAIN for backward compat -- the stable app slug)
+#   For an existing site, load_site_identity sets SITE_NAME, DOCROOT and VHOST_DOCROOT.
 #   WAF_ENABLED (optional: set to 1 to enable 6G firewall rules for this site)
 
 [ -n "${LITESOUP_VHOST_RENDER_SH:-}" ] && return 0
 LITESOUP_VHOST_RENDER_SH=1
+
+# Per-site metadata, one <domain>.conf each. Overridable for bats.
+VHOST_META_DIR="${LITESOUP_VHOST_META_DIR:-/etc/litesoup/vhost}"
+# One <domain>.conf for each site with the 6G firewall. Overridable for bats.
+WAF_DIR="${LITESOUP_WAF_DIR:-/etc/apache2/litesoup-waf.d}"
 
 # Locate a site's Apache vhost config file. Checks sites-available/ first
 # (canonical Apache convention — used by write_vhost + a2ensite), then falls
@@ -40,7 +46,7 @@ existing_site_owner() {
 # SITE_NAME=DOMAIN, so a lookup by --domain works identically to --name=DOMAIN.
 # Echoes the domain; returns 1 if no site has that name.
 resolve_name_to_domain() {
-  local want="${1:?name required}" dir="/etc/litesoup/vhost" f d stored
+  local want="${1:?name required}" dir="${VHOST_META_DIR}" f d stored
   [ -d "${dir}" ] || return 1
   for f in "${dir}"/*.conf; do
     [ -e "${f}" ] || continue
@@ -70,6 +76,49 @@ existing_site_docroot() {
   grep -oE 'DocumentRoot[[:space:]]+\S+' "${vhost}" | head -1 | awk '{print $2}'
 }
 
+# load_site_identity DOMAIN -- set SITE_NAME, DOCROOT and VHOST_DOCROOT for an
+# existing site. Call it before write_vhost, which saves SITE_NAME and DOCROOT
+# back to the metadata: the vhost alone only knows VHOST_DOCROOT, and for
+# Laravel/generic sites that is DOCROOT/public.
+# Also repairs metadata that older versions overwrote with SITE_NAME=<domain>
+# and DOCROOT=.../public, and works for sites without metadata.
+load_site_identity() {
+  local domain="${1:?domain required}"
+  local meta="${VHOST_META_DIR}/${domain}.conf"
+  VHOST_DOCROOT="$(existing_site_docroot "${domain}")"
+  DOCROOT="$(awk -F= '$1=="DOCROOT" {print $2; exit}' "${meta}" 2>/dev/null || true)"
+  SITE_NAME="$(awk -F= '$1=="SITE_NAME" {print $2; exit}' "${meta}" 2>/dev/null || true)"
+  [ -n "${DOCROOT}" ] || DOCROOT="${VHOST_DOCROOT}"
+  if [[ "${DOCROOT}" =~ ^(/home/[^/]+/webapps/[^/]+)/public$ ]]; then
+    DOCROOT="${BASH_REMATCH[1]}"
+  fi
+  # The app folder is named after the site and never moves, so it wins over the
+  # saved name, which can be a domain, also one the site no longer has.
+  if [[ "${DOCROOT}" =~ ^/home/[^/]+/webapps/([^/]+) ]]; then
+    SITE_NAME="${BASH_REMATCH[1]}"
+  fi
+  [ -n "${SITE_NAME}" ] || SITE_NAME="${domain}"
+}
+
+# refresh_fail2ban_logs [LOGFILE] -- make fail2ban watch a vhost's new log files.
+# fail2ban expands `logpath` globs only when it loads its config, so a site
+# created later stays unprotected until the next reload. Never fails the caller:
+# the site itself is already live.
+refresh_fail2ban_logs() {
+  local logfile="${1:-}"
+  systemctl is-active --quiet fail2ban 2>/dev/null || return 0
+  # Apache opens the log during its graceful reload, which returns early.
+  if [ -n "${logfile}" ]; then
+    local _i
+    for _i in $(seq 1 10); do
+      [ -e "${logfile}" ] && break
+      sleep 0.5
+    done
+  fi
+  systemctl reload fail2ban \
+    || log_warn "fail2ban: reload failed -- run 'systemctl reload fail2ban' so it watches ${DOMAIN}"
+}
+
 # write_vhost -- render /etc/apache2/sites-available/${DOMAIN}.conf from the
 # template. Substitutes __HTTP_REDIRECT__ and __HTTPS_BLOCK__ to empty strings
 # when TLS_MODE is none, populates them when TLS_MODE is letsencrypt or
@@ -77,17 +126,16 @@ existing_site_docroot() {
 # Laravel/generic frameworks where DocumentRoot points to /public).
 write_vhost() {
   local socket vhost http_redirect="" https_block="" cert_paths cert key waf_include=""
-  local waf_dir="/etc/apache2/litesoup-waf.d"
   socket="$(php_fpm_socket_for_user "${SITE_USER}" "${PHP_VERSION}")"
   vhost="/etc/apache2/sites-available/${DOMAIN}.conf"
   # Auto-detect WAF from existing config
-  if [ "${WAF_ENABLED:-0}" != "1" ] && [ -f "${waf_dir}/${DOMAIN}.conf" ]; then
+  if [ "${WAF_ENABLED:-0}" != "1" ] && [ -f "${WAF_DIR}/${DOMAIN}.conf" ]; then
     WAF_ENABLED=1
     log_info "site: 6G firewall detected (existing config) for ${DOMAIN}"
   fi
   if [ "${WAF_ENABLED:-0}" = "1" ]; then
-    mkdir -p "${waf_dir}"
-    local waf_file="${waf_dir}/${DOMAIN}.conf"
+    mkdir -p "${WAF_DIR}"
+    local waf_file="${WAF_DIR}/${DOMAIN}.conf"
     if [ -f "${REPO_ROOT}/templates/apache/waf-6g.conf" ]; then
       cp "${REPO_ROOT}/templates/apache/waf-6g.conf" "${waf_file}"
       chmod 644 "${waf_file}"
@@ -122,6 +170,8 @@ write_vhost() {
 
     Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
     Header edit Set-Cookie ^(.*)$ "\$1; Secure"
+
+    ${waf_include}
 
     <Directory ${VHOST_DOCROOT}>
         Options -Indexes +FollowSymLinks
@@ -185,7 +235,7 @@ open('${vhost}', 'w').write(out)
   # Write vhost metadata for backup scripts (backup/lib/common.sh reads this)
   # and site-set-domain.sh (name → domain + owner + docroot lookup). SITE_NAME
   # defaults to DOMAIN for sites created before the --name flag existed.
-  local vhost_meta_dir="/etc/litesoup/vhost"
+  local vhost_meta_dir="${VHOST_META_DIR}"
   mkdir -p "${vhost_meta_dir}"
   cat > "${vhost_meta_dir}/${DOMAIN}.conf" <<VHOST_META
 SITE_USER=${SITE_USER}
@@ -196,4 +246,8 @@ VHOST_META
   chmod 644 "${vhost_meta_dir}/${DOMAIN}.conf"
 
   systemctl reload apache2
+
+  local access_log="/var/log/apache2/${DOMAIN}.access.log"
+  [ "${TLS_MODE}" = "none" ] || access_log="/var/log/apache2/${DOMAIN}-ssl-access.log"
+  refresh_fail2ban_logs "${access_log}"
 }

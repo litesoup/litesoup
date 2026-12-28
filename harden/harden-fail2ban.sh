@@ -24,7 +24,9 @@ APACHE_LOG_DIR="/var/log/apache2"
 detect_ssh_port() {
   local port=""
   if command -v sshd &>/dev/null; then
-    port="$(sshd -T 2>/dev/null | sed -n 's/^port //p' | tail -1)"
+    # Fails while /run/sshd is missing (socket-activated SSH that nobody has
+    # connected to yet); the fallback below handles that.
+    port="$(sshd -T 2>/dev/null | sed -n 's/^port //p' | tail -1 || true)"
   fi
   if [ -z "${port}" ]; then
     local conf="/etc/ssh/sshd_config"
@@ -44,7 +46,7 @@ detect_ssh_port() {
 
 usage() {
   cat <<'EOF'
-litesoup harden-fail2ban — install + configure fail2ban for Ubuntu 24.04
+litesoup harden-fail2ban — install + configure fail2ban
 
 Usage: sudo bash harden-fail2ban.sh [options]
 
@@ -64,7 +66,7 @@ The apache-auth jail is skipped (with a warning) if /var/log/apache2/ is
 absent (Apache not installed).
 
 Idempotent: jail files are only rewritten when content differs; fail2ban is
-only reloaded when at least one file changed.
+only restarted when at least one file changed (active bans are kept).
 EOF
 }
 
@@ -150,6 +152,11 @@ EOF
   write_jail_if_changed "${SSHD_JAIL}" "${sshd_content}"$'\n'
 
   # 3. apache-auth jail — only if Apache log dir exists.
+  #
+  # 🔴 Every jail that reads log FILES must set `backend = polling`. Ubuntu 24.04's
+  # defaults-debian.conf sets `backend = systemd` under [DEFAULT], which makes
+  # fail2ban ignore `logpath`: the jail loads, reports a healthy status, and
+  # never matches anything.
   local apache_skipped=0
   if [ -d "${APACHE_LOG_DIR}" ]; then
     local apache_content
@@ -159,8 +166,8 @@ EOF
 [apache-auth]
 enabled = true
 port = http,https
-logpath = /var/log/apache2/*error.log
 backend = polling
+logpath = /var/log/apache2/*error.log
 maxretry = 5
 bantime = 3600
 EOF
@@ -176,8 +183,8 @@ EOF
 [apache-badbots]
 enabled = true
 port = http,https
-logpath = /var/log/apache2/*access.log
 backend = polling
+logpath = /var/log/apache2/*access.log
 maxretry = 1
 bantime = 604800
 findtime = 86400
@@ -186,17 +193,25 @@ EOF
     local BADBOTS_JAIL="${JAIL_DIR}/litesoup-apache-badbots.local"
     write_jail_if_changed "${BADBOTS_JAIL}" "${badbots_content}"$'\n'
 
-    # 3c. wp-login jail — catches wp-login.php brute-force that returns
-    #     200/302. The stock apache-auth jail only sees 401/403 auth failures
+    # 3c. wp-login jail — catches wp-login.php brute-force, where every failed
+    #     login returns 200. The stock apache-auth jail only sees 401/403 auth failures
     #     (error log), so it is BLIND to wp-login brute-force; this jail matches
     #     the access log instead. Managed filter + jail, idempotent.
+    #
+    #     *access.log covers HTTP and HTTPS sites, and always matches Apache's
+    #     own access.log. With only the *-ssl-access.log glob, a fresh box (no
+    #     TLS site yet) has no matching file and fail2ban refuses to start.
+    #
+    #     Ban through the distro default (nftables), not a hardcoded iptables
+    #     action: iptables only arrives with ufw, so on a --skip-hardening box
+    #     fail2ban would report the IP as banned while blocking nothing.
     local WP_LOGIN_FILTER="/etc/fail2ban/filter.d/litesoup-wp-login.conf"
     local wp_login_filter_content
     wp_login_filter_content="$(cat <<'EOF'
 # /etc/fail2ban/filter.d/litesoup-wp-login.conf — managed by litesoup harden-fail2ban.sh.
 # Matches POST to /wp-login.php only (GET = admin opening login page / expired
 # session) and ignores 302 (successful login) so a real admin editing the site
-# is never banned. Catches brute-force (200/302 responses).
+# is never banned. A failed login returns 200.
 [Definition]
 failregex = ^<HOST> -[^"]*"POST /wp-login\.php[^"]*"
 ignoreregex = ^<HOST> -[^"]*"POST /wp-login\.php[^"]*" 302 \d+
@@ -205,13 +220,6 @@ EOF
     write_jail_if_changed "${WP_LOGIN_FILTER}" "${wp_login_filter_content}"$'\n'
 
     local WP_LOGIN_JAIL="${JAIL_DIR}/litesoup-wp-login.local"
-    # A logpath glob that matches no file makes fail2ban refuse to start the jail
-    # ("Have not found any log file"), so pick the glob that exists on this box:
-    # TLS sites log to *-ssl-access.log, HTTP-only boxes only have *access.log.
-    local wp_login_logpath="/var/log/apache2/*-ssl-access.log"
-    if ! compgen -G "/var/log/apache2/*-ssl-access.log" >/dev/null; then
-      wp_login_logpath="/var/log/apache2/*access.log"
-    fi
     local wp_login_content
     wp_login_content="$(cat <<'EOF'
 # /etc/fail2ban/jail.d/litesoup-wp-login.local — managed by litesoup harden-fail2ban.sh.
@@ -220,15 +228,14 @@ EOF
 enabled = true
 port = http,https
 filter = litesoup-wp-login
-logpath = @@WP_LOGIN_LOGPATH@@
+backend = polling
+logpath = /var/log/apache2/*access.log
 maxretry = 20
 findtime = 600
 bantime = 14400
-backend = polling
-action = iptables-allports
+banaction = %(banaction_allports)s
 EOF
 )"
-    wp_login_content="${wp_login_content/@@WP_LOGIN_LOGPATH@@/${wp_login_logpath}}"
     write_jail_if_changed "${WP_LOGIN_JAIL}" "${wp_login_content}"$'\n'
   else
     apache_skipped=1
@@ -238,7 +245,7 @@ EOF
   # 4. Enable + start fail2ban.
   #
   # Detect whether this call actually STARTED the service: if it did, the jails
-  # written above are already loaded and the step-5 reload is both redundant and
+  # written above are already loaded and the step-5 restart is both redundant and
   # racy (see below).
   local started_here=0
   if [ "${DRY_RUN}" != "1" ]; then
@@ -257,10 +264,15 @@ EOF
     run_or_dryrun systemctl enable --now fail2ban
   fi
 
-  # 5. Reload only if any managed file changed AND the service was already
+  # 5. Restart only if any managed file changed AND the service was already
   #    running before this call.
   #
-  # 🔴 Do NOT reload straight after `enable --now`: systemd starts fail2ban
+  # Restart, not reload: when a jail's ban action changes, a reload drops the old
+  # action without adding the new one ("No actions for jail wp-login"), and the
+  # jail then reports bans that block nothing. Active bans survive a restart --
+  # fail2ban restores them from its database.
+  #
+  # 🔴 Do NOT restart or reload straight after `enable --now`: systemd starts fail2ban
   # asynchronously, so the immediately-following `fail2ban-client reload` runs
   # before the server socket is up and dies with "ERROR Could not find server"
   # (exit 255). Uncaught under `set -e`, that aborted the whole install at stage
@@ -268,11 +280,11 @@ EOF
   # jail files. Observed deterministically in CI and on a fresh container
   # (2026-11).
   if [ "${changed}" = "1" ] && [ "${started_here}" = "0" ]; then
-    run_or_dryrun systemctl reload fail2ban
+    run_or_dryrun systemctl restart fail2ban
   elif [ "${changed}" = "1" ]; then
-    log_info "fail2ban: started with the new jails — reload not needed"
+    log_info "fail2ban: started with the new jails — restart not needed"
   else
-    log_info "fail2ban: no jail file changes — skipping reload"
+    log_info "fail2ban: no jail file changes — skipping restart"
   fi
 
   # 6. Smoke tests + final status (skipped in dry-run).
@@ -283,10 +295,11 @@ EOF
     return 0
   fi
 
-  # Give fail2ban a moment to register reloaded jails.
+  # Give fail2ban a moment to register its jails; wp-login is the last one.
   local _i
   for _i in $(seq 1 10); do
-    if fail2ban-client status sshd >/dev/null 2>&1; then
+    if fail2ban-client status sshd >/dev/null 2>&1 \
+        && { [ "${apache_skipped}" = "1" ] || fail2ban-client status wp-login >/dev/null 2>&1; }; then
       break
     fi
     sleep 1

@@ -10,6 +10,7 @@
 #   backup_docroot       DOMAIN → path        (via /etc/litesoup/vhost/*.conf)
 #   backup_timestamp     → "YYYY-MM-DD_HHMMSS"
 #   backup_archive       SRCDIR DEST          → tar.zst
+#   backup_extract_archive ARCHIVE DOCROOT    → restore files.tar.zst
 #   backup_dump_db       DOMAIN DEST          → .sql.zst
 #   backup_rotate_local  BACKUP_DIR KEEP      → prune excess dirs
 #   backup_size_human    PATH                 → "123M" / "1.2G"
@@ -128,6 +129,26 @@ backup_archive() {
     -C "$(dirname "${srcdir}")" \
     "$(basename "${srcdir}")" 2>/dev/null | zstd -1 > "${dest}.tar.zst"
   log_info "backup: archive created ($(backup_size_human "${dest}.tar.zst"))"
+}
+
+# backup_extract_archive ARCHIVE DOCROOT — put the files of a backup_archive
+# archive back into DOCROOT. Files that are not in the archive stay.
+# The archive holds one folder, named after the docroot at backup time. That name
+# is dropped, so a backup made before the folder was renamed still restores.
+backup_extract_archive() {
+  local archive="${1:?backup_extract_archive: archive required}"
+  local docroot="${2:?backup_extract_archive: docroot required}"
+
+  if [ ! -d "${docroot}" ]; then
+    log_error "restore: docroot not found: ${docroot}"
+    return 1
+  fi
+  # Check first: a damaged archive must not leave a half-restored site.
+  backup_verify_archive "${archive}" || return 1
+  tar --zstd -xf "${archive}" -C "${docroot}" --strip-components=1 || {
+    log_error "restore: failed to extract ${archive} into ${docroot}"
+    return 1
+  }
 }
 
 # ---- database dump ---------------------------------------------------------
