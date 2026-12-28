@@ -77,4 +77,4 @@ sudo bash install/install-stack.sh
 
 ## License
 
-[MIT](https://github.com/litesoup/litesoup/blob/main/LICENSE). Use it, fork it, ship it. No tracking, no telemetry, no upsell.
+[Apache 2.0](https://github.com/litesoup/litesoup/blob/main/LICENSE). Use it, fork it, ship it. No tracking, no telemetry, no upsell.
