@@ -29,6 +29,39 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 
+- **`site-import.sh` works again.** It stopped at `--tls=letsencrypt` and
+  `--tls=self-signed`, could not log in to the database that `install-stack.sh` set
+  up, and stopped after `wp-config.php` was written. It now also shows why a dump
+  fails to import, no longer prints the Redis password, and finds the table prefix of
+  WooCommerce sites without `--table-prefix`. (`site/site-import.sh`)
+
+- **Running `install-stack.sh` or `migrate-php-repo.sh` again no longer takes down
+  sites that have their own user.** Both disabled the PHP pool of every user except
+  `litesoup`, and those sites returned 503. Update litesoup before you run either
+  script on a server with such sites. **If it already happened:** rename
+  `/etc/php/<version>/fpm/pool.d/<user>-php<version>.conf.disabled` back to `.conf`
+  and run `systemctl reload php<version>-fpm`. (`install/lib/php.sh`)
+
+- **Scheduled posts and tasks run again after a reboot.** The WP-Cron runner kept its
+  lock in `/run/locks`, which is gone after every restart, so it skipped every run and
+  reported no error. **Affected servers:** all that were restarted since their sites
+  got a system cron entry (0.11.0). Run `install-stack.sh` again to replace the
+  runner. (`install/wp-cron-runner.sh`)
+
+- **Scheduled posts and tasks run on servers that came without `cron`,** such as a
+  minimal Ubuntu 26.04. The installer now installs it. Before, `site-create.sh` turned
+  WP-Cron off and nothing replaced it. **Affected sites:** those created with the
+  warning `crontab not found`. Run `install-stack.sh`, then run `site-create.sh` again
+  with the same options. (`install/install-stack.sh`, `site/site-create.sh`)
+
+- **The one-line installer works on servers without `git`.** (`install.sh`)
+
+- **`harden-ssh.sh` warns when sshd does not listen on a changed `Port` yet.** Run
+  `systemctl reload ssh` to apply it. (`harden/harden-ssh.sh`)
+
+- **PHP gets the `memcached` extension.** Memcached was installed, but sites could not
+  use it. On existing servers, run `install-stack.sh` again. (`install/lib/php.sh`)
+
 - **`backup-restore.sh` did not restore a site's files.** It wrote them to
   `/<site>` instead of the site's folder and still reported COMPLETE; the database
   was restored. Existing backups are fine and restore correctly with this version.

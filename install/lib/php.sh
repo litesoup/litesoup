@@ -104,13 +104,13 @@ EOF
 #        of these are missing from the configured apt sources.
 # OPTIONAL = best-effort. Skipped with a log_warn when not resolvable: WP Redis
 #        Object Cache then uses its bundled Predis client, and image processing
-#        uses GD (already in CORE). CloudPanel builds have both inside
+#        uses GD (already in CORE). CloudPanel builds have all three inside
 #        php8.x-fpm, loaded from php.ini; there they are left alone.
 PHP_EXTENSIONS_CORE=(
   fpm cli common opcache mysql mbstring xml curl gd zip intl bcmath soap
 )
 PHP_EXTENSIONS_OPTIONAL=(
-  imagick redis
+  imagick redis memcached
 )
 
 # Resolve the litesoup repo root (works whether sourced from install-stack.sh or
@@ -219,17 +219,17 @@ disable_vendor_php_pools() {
   #     ([default] pool, runs as www-data on TCP 127.0.0.1:17000 with
   #     pm.max_children=250 -- same security/resource hole, just renamed)
   # Disable any *.conf in pool.d/ that doesn't belong to litesoup, regardless
-  # of vendor naming. Files we manage are litesoup-php<version>.conf.
-  local pool_dir="/etc/php/${v}/fpm/pool.d"
+  # of vendor naming. Files we manage are <user>-php<version>.conf.
+  local pool_dir="${PHP_ETC_DIR}/${v}/fpm/pool.d"
   local disabled_any=0
   if [ "${DRY_RUN}" = "1" ]; then
-    log_info "[DRYRUN] would disable any non-litesoup *.conf in ${pool_dir}"
+    log_info "[DRYRUN] would disable vendor pools (not <user>-php${v}.conf) in ${pool_dir}"
   elif [ -d "${pool_dir}" ]; then
     local pool_file
     while IFS= read -r -d '' pool_file; do
       local base="${pool_file##*/}"
       case "${base}" in
-        litesoup-*) continue ;;          # ours, leave alone
+        *"-php${v}.conf") continue ;;    # ours: one pool per site user
         global.conf)                     # CloudPanel ships this -- it's the
           # [global] section, not a pool. Leave alone (master fpm needs it).
           continue ;;

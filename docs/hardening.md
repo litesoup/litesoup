@@ -161,6 +161,18 @@ to re-mask `ssh.socket`, ensure standalone `ssh.service` is running, and
 assert sshd is listening on the configured port. The lockout cannot
 silently recur.
 
+**Changing the SSH port.** Add a drop-in, open the port, then apply it. Keep your
+current login open until a new one works:
+
+```bash
+echo 'Port 2222' | sudo tee /etc/ssh/sshd_config.d/10-port.conf
+sudo bash harden/harden-firewall.sh
+sudo systemctl reload ssh
+sudo bash harden/harden-fail2ban.sh
+```
+
+The old port stays open in the firewall. Close it with `sudo ufw delete allow 22/tcp`.
+
 ### harden-apache.sh
 
 ```bash

@@ -660,6 +660,12 @@ enable_system_wp_cron() {
     log_info "[DRYRUN] would set DISABLE_WP_CRON=true and add staggered cron for ${SITE_NAME}"
     return 0
   fi
+  # Without `crontab` (package `cron`) nothing would run the events, so keep
+  # WordPress's own cron, which runs on page loads.
+  if [ "${SITE_USER}" = "${DEFAULT_SITE_USER}" ] && ! command -v crontab >/dev/null 2>&1; then
+    log_warn "site-create: crontab not found (install the cron package) — ${SITE_NAME} runs WP-Cron on page loads"
+    return 0
+  fi
   # 1. DISABLE_WP_CRON=true as a REAL boolean (--raw; WP compares strictly, so a
   #    quoted 'true' string would NOT disable wp-cron).
   sudo -H -u "${SITE_USER}" wp --path="${DOCROOT}" config set DISABLE_WP_CRON true \
@@ -676,19 +682,10 @@ enable_system_wp_cron() {
     log_warn "site-create: skipping system cron for ${SITE_NAME} (owner ${SITE_USER} != ${DEFAULT_SITE_USER}); add a cron manually"
     return 0
   fi
-  # `crontab` comes from the `cron` package. A minimal image (or a box where cron
-  # was never installed) has no crontab binary, and the pipeline below would then
-  # abort the whole site-create under `set -e` — leaving a half-created site.
-  # Degrade to a warning: the site is still fully functional, WP-Cron just runs
-  # on page loads instead of the staggered system schedule.
-  if ! command -v crontab >/dev/null 2>&1; then
-    log_warn "site-create: crontab not found (cron package missing) — skipping system wp-cron for ${SITE_NAME}"
-    return 0
-  fi
   local runner=/opt/litesoup/wp-cron-runner.sh
   if [ ! -x "${runner}" ]; then
-    mkdir -p /var/log/wp-cron /run/locks
-    chown "${DEFAULT_SITE_USER}:${DEFAULT_SITE_USER}" /var/log/wp-cron /run/locks
+    mkdir -p /var/log/wp-cron
+    chown "${DEFAULT_SITE_USER}:${DEFAULT_SITE_USER}" /var/log/wp-cron
     install -m 0755 "${REPO_ROOT}/install/wp-cron-runner.sh" "${runner}" \
       || log_warn "site-create: could not install wp-cron runner"
   fi

@@ -422,6 +422,8 @@ EOF
     fi
   else
     log_info "harden-ssh: no override changes — skipping reload"
+    # Not ${ssh_port}: that is the port of the current login.
+    [ "${DRY_RUN}" = "1" ] || warn_if_port_not_active "$(sshd -T 2>/dev/null | sed -n 's/^port //p' | tail -1 || true)"
     # No reload happened — clean up the backup we kept for the health check.
     [ -n "${backup:-}" ] && rm -f "${backup}"
   fi
@@ -436,6 +438,16 @@ EOF
   log_info "harden-ssh: active hardening directives across sshd_config.d/*.conf:"
   grep -hE '^(PermitRootLogin|PasswordAuthentication|MaxAuthTries|X11Forwarding|AllowAgentForwarding|PermitEmptyPasswords|ClientAlive)' \
     /etc/ssh/sshd_config.d/*.conf 2>/dev/null | sort -u || true
+}
+
+# warn_if_port_not_active PORT -- a new Port in sshd_config needs a reload. That is
+# left to the operator: the firewall may not allow the port yet.
+warn_if_port_not_active() {
+  [ -n "$1" ] || return 0
+  if ! assert_ssh_healthy "$1" ssh >/dev/null 2>&1; then
+    log_warn "harden-ssh: sshd does not listen on the configured port $1 yet"
+    log_warn "harden-ssh: run harden-firewall.sh, then 'systemctl reload ssh', and test a new login before you close this one"
+  fi
 }
 
 main "$@"

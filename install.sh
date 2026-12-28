@@ -12,6 +12,12 @@ set -Eeuo pipefail
 LITESOUP_TMP="$(mktemp -d)"
 trap 'rm -rf "${LITESOUP_TMP}"' EXIT
 
+if ! command -v git >/dev/null 2>&1; then
+  echo "litesoup: installing git..."
+  apt-get update -qq
+  DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git
+fi
+
 echo "litesoup: cloning into ${LITESOUP_TMP}..."
 git clone --depth=1 https://github.com/litesoup/litesoup.git "${LITESOUP_TMP}"
 

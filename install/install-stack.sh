@@ -235,6 +235,10 @@ main() {
   log_info "stage 8/${total_stages}: memcached"
   ensure_memcached
 
+  # The site scripts schedule wp-cron and clone repositories; minimal images lack both.
+  run_or_dryrun ensure_pkgs cron git
+  run_or_dryrun systemctl enable --now cron
+
   log_info "stage 9/${total_stages}: composer"
   if ! command -v composer &>/dev/null; then
     run_or_dryrun apt_install composer
@@ -355,8 +359,8 @@ main() {
   if [ -f "${repo_root}/install/wp-cron-runner.sh" ]; then
     run_or_dryrun install -d -m 0755 /opt/litesoup
     run_or_dryrun install -m 0755 "${repo_root}/install/wp-cron-runner.sh" /opt/litesoup/wp-cron-runner.sh
-    run_or_dryrun mkdir -p /var/log/wp-cron /run/locks
-    run_or_dryrun chown "${DEFAULT_SITE_USER}:${DEFAULT_SITE_USER}" /var/log/wp-cron /run/locks
+    run_or_dryrun mkdir -p /var/log/wp-cron
+    run_or_dryrun chown "${DEFAULT_SITE_USER}:${DEFAULT_SITE_USER}" /var/log/wp-cron
   fi
 
   # Enable the 000-default catch-all vhost (serves 404 for IP/direct access).
