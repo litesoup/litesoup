@@ -8,7 +8,7 @@ nav_order: 9
 
 A friendly look at where litesoup is today, where it's been, and where it's headed. No dates on future work — just direction.
 
-## Today (v0.11.0)
+## Today (v0.12.0)
 
 What works right now, on a fresh Ubuntu 24.04 or 26.04 host:
 
@@ -43,6 +43,7 @@ What works right now, on a fresh Ubuntu 24.04 or 26.04 host:
 | v0.10.8 | 2026-08-03 | Site name separate from domain (`--name`, `site-set-domain`) |
 | v0.10.9–v0.10.12 | 2026-08-21 to 2026-09-01 | SSH lockout fixes on non-standard ports |
 | v0.11.0 | 2026-09-12 | System wp-cron per site, wp-login fail2ban jail |
+| v0.12.0 | 2026-12-29 | Ubuntu 26.04, PHP 8.4 default, PHP from packages.sury.org |
 
 ## Up next
 
