@@ -10,7 +10,7 @@ Get a working WordPress stack on a fresh Ubuntu 24.04 or 26.04 server in about 1
 
 ## Requirements
 
-- **Ubuntu 24.04 LTS or 26.04 LTS.** The installer checks and refuses to run elsewhere. Support for 26.04 is new: it is tested in containers, not yet on a production server. Do not upgrade a litesoup server in place: see [Moving from Ubuntu 24.04 to 26.04](#moving-from-ubuntu-2404-to-2604).
+- **Ubuntu 24.04 LTS or 26.04 LTS.** The installer checks and refuses to run elsewhere. Support for 26.04 is new: it is tested in containers and on one real server. Do not upgrade a litesoup server in place: see [Moving from Ubuntu 24.04 to 26.04](#moving-from-ubuntu-2404-to-2604).
 - **Root SSH access.** You'll run the script as `root` (or via `sudo`).
 - **A working SSH key on the host.** This only matters if you later pass `--no-password-auth` to `harden-ssh.sh`. The default install keeps password SSH on, so you won't lock yourself out — but adding a key now is still a good idea.
 - **1 GB RAM minimum.** 2 GB or more is more comfortable. The installer auto-tunes Redis based on what's available.

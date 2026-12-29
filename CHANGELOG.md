@@ -6,6 +6,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-29
+
 ### Security
 
 - **`harden/fix-fail2ban-fleet.sh` no longer adds fixed addresses to fail2ban's
@@ -26,6 +28,42 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   connections at a time, 30 seconds and 10 MB per request. A request with no
   signature or token is refused before its body is read.
   (`site/site-set-webhook.sh`)
+
+### Added
+
+- **Ubuntu 26.04 LTS support.** The installer accepts 24.04 and 26.04, and CI
+  runs the integration tests on both. In-place upgrades from 24.04 are not
+  supported: set up a new server and move the sites, as described in
+  `docs/install.md`. Tested on a real 26.04 server.
+- **`install/migrate-php-repo.sh` moves an existing server to packages.sury.org.**
+  **Existing servers:** re-running the installer keeps the old repository, so run
+  this script on each one. It has `--dry-run`, keeps PHP versions, settings
+  and extensions, and restarts PHP-FPM.
+
+- **Cloudflare real-IP support on install (`mod_remoteip`).** `install/lib/apache.sh`
+  now enables `mod_remoteip` and writes `/etc/apache2/conf-available/cloudflare-realip.conf`
+  (`RemoteIPHeader CF-Connecting-IP` + the Cloudflare IPv4/IPv6 trusted-proxy ranges,
+  fetched live from `cloudflare.com/ips-v4|v6` with a built-in offline fallback). Without
+  this, proxied sites log the CF edge IP instead of the real visitor — so fail2ban can't
+  ban real attackers and analytics/WP see CF IPs. Idempotent; re-running refreshes ranges.
+  (`install/lib/apache.sh`)
+
+### Changed
+
+- **PHP 8.4 is the new default, and PHP 8.0, 8.1 and 8.2 can no longer be
+  installed.** Supported: 8.3, 8.4 and 8.5. A default install now has 8.3 and 8.4.
+  Existing sites on 8.2 or older keep running and can still be managed; move them
+  with `site/site-set-php.sh`. The installer leaves the `php` command alone while
+  one of those versions is installed, because wp-cron uses it for every site.
+  (`install/lib/php.sh`)
+
+- **PHP now comes from packages.sury.org instead of `ppa:ondrej/php`.** The PPA
+  is labelled deprecated and has had no builds since 2026-11-20, so servers on it
+  no longer get PHP security fixes. The CloudPanel mirror stays as the fallback,
+  and `LITESOUP_PPA_FORCE_MIRROR=cloudpanel` still selects it. The installer now
+  checks that the repository really offers the requested version, rejects a
+  signing key file with any extra key, and stops when it cannot tell the Ubuntu
+  codename. (`install/lib/apt.sh`, `install/lib/php.sh`)
 
 ### Fixed
 
@@ -150,42 +188,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   `site-delete.sh --purge-db` removes it. (`site/site-create.sh`,
   `site/site-delete.sh`)
 
-### Documentation
-
-- **Guides corrected against the scripts:** stage numbers, the required
-  `--name` flag of `site-create.sh`, the default pool tier, links, and the
-  missing entries for 0.11.0 and the certificate renewal fix.
-
-### Changed
-
-- **PHP 8.4 is the new default, and PHP 8.0, 8.1 and 8.2 can no longer be
-  installed.** Supported: 8.3, 8.4 and 8.5. A default install now has 8.3 and 8.4.
-  Existing sites on 8.2 or older keep running and can still be managed; move them
-  with `site/site-set-php.sh`. The installer leaves the `php` command alone while
-  one of those versions is installed, because wp-cron uses it for every site.
-  (`install/lib/php.sh`)
-
-- **PHP now comes from packages.sury.org instead of `ppa:ondrej/php`.** The PPA
-  is labelled deprecated and has had no builds since 2026-11-20, so servers on it
-  no longer get PHP security fixes. The CloudPanel mirror stays as the fallback,
-  and `LITESOUP_PPA_FORCE_MIRROR=cloudpanel` still selects it. The installer now
-  checks that the repository really offers the requested version, rejects a
-  signing key file with any extra key, and stops when it cannot tell the Ubuntu
-  codename. (`install/lib/apt.sh`, `install/lib/php.sh`)
-
-### Added
-
-- **Ubuntu 26.04 LTS support.** The installer accepts 24.04 and 26.04, and CI
-  runs the integration tests on both. In-place upgrades from 24.04 are not
-  supported: set up a new server and move the sites, as described in
-  `docs/install.md`. Tested on a real 26.04 server.
-- **`install/migrate-php-repo.sh` moves an existing server to packages.sury.org.**
-  **Existing servers:** re-running the installer keeps the old repository, so run
-  this script on each one. It has `--dry-run`, keeps PHP versions, settings
-  and extensions, and restarts PHP-FPM.
-
-### Fixed
-
 - **Let's Encrypt renewals could fail without any warning.** Vhosts now answer for
   `www.<domain>`, and the saved webroot is updated when a site gets a new docroot
   while its certificate is still valid.
@@ -296,15 +298,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   never loaded. Added an explicit `echo` after each fetch plus `tr -d '\r'`. Caught on
   web-3 during the fleet-wide mod_remoteip rollout. (`install/lib/apache.sh`)
 
-### Added
+### Documentation
 
-- **Cloudflare real-IP support on install (`mod_remoteip`).** `install/lib/apache.sh`
-  now enables `mod_remoteip` and writes `/etc/apache2/conf-available/cloudflare-realip.conf`
-  (`RemoteIPHeader CF-Connecting-IP` + the Cloudflare IPv4/IPv6 trusted-proxy ranges,
-  fetched live from `cloudflare.com/ips-v4|v6` with a built-in offline fallback). Without
-  this, proxied sites log the CF edge IP instead of the real visitor — so fail2ban can't
-  ban real attackers and analytics/WP see CF IPs. Idempotent; re-running refreshes ranges.
-  (`install/lib/apache.sh`)
+- **Guides corrected against the scripts:** stage numbers, the required
+  `--name` flag of `site-create.sh`, the default pool tier, links, and the
+  missing entries for 0.11.0 and the certificate renewal fix.
 
 ## [0.11.0] - 2026-09-12
 
@@ -1603,6 +1601,7 @@ curl -H 'Host: example.test' http://127.0.0.1/wp-admin/install.php
 - **Plan I.C** — Redis + Memcached + per-site Apache FastCGI cache + Redis object cache auto-config
 - **Plan I.D** — `ufw`, `fail2ban`, `unattended-upgrades`, certbot/TLS, broader hardening, Sigstore-signed releases, distro detection beyond Ubuntu 24.04
 
+[0.12.0]: https://github.com/litesoup/litesoup/releases/tag/v0.12.0
 [0.10.0]: https://github.com/litesoup/litesoup/releases/tag/v0.10.0
 [0.9.2]: https://github.com/litesoup/litesoup/releases/tag/v0.9.2
 [0.9.1]: https://github.com/litesoup/litesoup/releases/tag/v0.9.1
