@@ -652,8 +652,7 @@ setup_generic() {
 # self-looping wp-cron.php) and registers a STAGGERED system cron entry that runs
 # due events every 30 min via /opt/litesoup/wp-cron-runner.sh. Each site gets a
 # distinct minute slot so all sites never fire at the same instant.
-# Only applies to the default litesoup user (the runner assumes that webroot);
-# custom --user sites get DISABLE_WP_CRON but no cron entry.
+# The entry goes in the crontab of the user who owns the site.
 enable_system_wp_cron() {
   [ "${FRAMEWORK}" = "wordpress" ] || return 0
   if [ "${DRY_RUN}" = "1" ]; then
@@ -662,7 +661,7 @@ enable_system_wp_cron() {
   fi
   # Without `crontab` (package `cron`) nothing would run the events, so keep
   # WordPress's own cron, which runs on page loads.
-  if [ "${SITE_USER}" = "${DEFAULT_SITE_USER}" ] && ! command -v crontab >/dev/null 2>&1; then
+  if ! command -v crontab >/dev/null 2>&1; then
     log_warn "site-create: crontab not found (install the cron package) — ${SITE_NAME} runs WP-Cron on page loads"
     return 0
   fi
@@ -677,26 +676,25 @@ enable_system_wp_cron() {
     log_warn "site-create: DISABLE_WP_CRON not active for ${SITE_NAME} — verify manually"
   fi
 
-  # 2. Cron entry only for the default user (runner path assumes litesoup webroot).
-  if [ "${SITE_USER}" != "${DEFAULT_SITE_USER}" ]; then
-    log_warn "site-create: skipping system cron for ${SITE_NAME} (owner ${SITE_USER} != ${DEFAULT_SITE_USER}); add a cron manually"
-    return 0
-  fi
+  # 2. Cron entry in the crontab of the site's user.
   local runner=/opt/litesoup/wp-cron-runner.sh
-  if [ ! -x "${runner}" ]; then
+  # Also replaces an older runner, which only knows sites of the default user.
+  if [ -f "${REPO_ROOT}/install/wp-cron-runner.sh" ] \
+      && ! cmp -s "${REPO_ROOT}/install/wp-cron-runner.sh" "${runner}"; then
     mkdir -p /var/log/wp-cron
     chown "${DEFAULT_SITE_USER}:${DEFAULT_SITE_USER}" /var/log/wp-cron
-    install -m 0755 "${REPO_ROOT}/install/wp-cron-runner.sh" "${runner}" \
+    install -D -m 0755 "${REPO_ROOT}/install/wp-cron-runner.sh" "${runner}" \
       || log_warn "site-create: could not install wp-cron runner"
   fi
-  # Pick the next free staggered minute slot (avoid colliding with existing sites).
+  # Pick the next free staggered minute slot (avoid colliding with existing sites
+  # of any user).
   local -a used=()
   local line m slot u
   while IFS= read -r line; do
     [[ "${line}" == *"wp-cron-runner.sh"* ]] || continue
     m="${line%% *}"
     used+=("${m%%,*}")
-  done < <(crontab -u "${DEFAULT_SITE_USER}" -l 2>/dev/null || true)
+  done < <(cat "${LITESOUP_CRONTABS_DIR:-/var/spool/cron/crontabs}"/* 2>/dev/null || true)
   local chosen=""
   for slot in 0 3 6 9 12 15 18 21 24 27; do
     local taken=0
@@ -706,18 +704,19 @@ enable_system_wp_cron() {
   [ -n "${chosen}" ] || chosen="$(( RANDOM % 30 ))"
   local cron_line="${chosen},$((chosen+30)) * * * * ${runner} ${SITE_NAME}"
   # 🔴 `crontab -l` exits 1 when the user has NO crontab yet — which is exactly
-  # the state of a fresh `litesoup` user, i.e. the FIRST site-create on a new
+  # the state of a user without any site yet, e.g. the FIRST site-create on a new
   # box. Under `set -e` + `pipefail` that non-zero status aborted the whole
   # site-create (after the site was already half-built). `|| true` makes an
   # empty crontab a normal starting point.
   local existing_cron
-  existing_cron="$(crontab -u "${DEFAULT_SITE_USER}" -l 2>/dev/null || true)"
+  existing_cron="$(crontab -u "${SITE_USER}" -l 2>/dev/null || true)"
   {
-    printf '%s\n' "${existing_cron}" | grep -v "wp-cron-runner.sh ${SITE_NAME}" || true
+    [ -z "${existing_cron}" ] || awk -v s="${SITE_NAME}" \
+      '!(/wp-cron-runner\.sh/ && $NF == s)' <<<"${existing_cron}"
     printf '%s\n' "${cron_line}"
-  } | crontab -u "${DEFAULT_SITE_USER}" - \
+  } | crontab -u "${SITE_USER}" - \
     || { log_warn "site-create: could not install system wp-cron for ${SITE_NAME}"; return 0; }
-  log_info "site-create: added system wp-cron for ${SITE_NAME} → '${cron_line}'"
+  log_info "site-create: added system wp-cron for ${SITE_NAME} (user ${SITE_USER}) → '${cron_line}'"
 }
 
 main() {

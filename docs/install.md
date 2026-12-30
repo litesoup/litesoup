@@ -156,7 +156,7 @@ litesoup no longer installs PHP 8.2 or older, and new sites cannot use them. Exi
 sudo bash site/site-set-php.sh --name=APP --php=8.4
 ```
 
-If PHP 8.4 is not installed yet, run `sudo bash install/install-stack.sh --php-versions=8.4` first. While PHP 8.2 or older is installed, the installer does not change the `php` command, because wp-cron uses it for every site. After moving the last site, switch it with `sudo update-alternatives --set php /usr/bin/php8.4`.
+If PHP 8.4 is not installed yet, run `sudo bash install/install-stack.sh --php-versions=8.4` first. While PHP 8.2 or older is installed, the installer does not change the `php` command, because the `wp` command uses it for every site. After moving the last site, switch it with `sudo update-alternatives --set php /usr/bin/php8.4`.
 
 ## Stage table
 

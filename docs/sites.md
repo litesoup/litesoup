@@ -75,9 +75,20 @@ sudo bash site/site-create.sh \
   --email=ops@example.com
 ```
 
-> **WP-Cron:** WordPress sites are created with `DISABLE_WP_CRON=true`. Only
-> sites owned by the default user `litesoup` get a system cron entry; with a
-> custom `--user`, add one yourself or scheduled posts and tasks will not run.
+> **WP-Cron:** WordPress sites are created with `DISABLE_WP_CRON=true`, and the
+> crontab of the site's user runs due events every 30 minutes with the site's own
+> PHP version. The log is `/var/log/wp-cron/<name>.log` for sites of `litesoup`,
+> and `~/logs/wp-cron/<name>.log` in the home of a custom user.
+>
+> Before v0.12.1, sites with a custom `--user` got no cron entry, so scheduled
+> posts and tasks did not run. Update the runner, then add the entry (pick your
+> own minutes):
+>
+> ```bash
+> sudo install -m 0755 install/wp-cron-runner.sh /opt/litesoup/wp-cron-runner.sh
+> sudo crontab -u clientco -e
+> # 12,42 * * * * /opt/litesoup/wp-cron-runner.sh clientco
+> ```
 
 When the script finishes it prints the install URL, e.g.
 `http://example.test/wp-admin/install.php`.
@@ -331,7 +342,7 @@ A push to the tracked branch gets the answer 202, and then `git pull` and your
 sudo bash site/site-delete.sh --domain=example.com
 ```
 
-This removes the docroot, the Apache vhost and the Git webhook, and revokes the
+This removes the docroot, the Apache vhost, the WP-Cron entry and the Git webhook, and revokes the
 Let's Encrypt cert (if any). If you opened a firewall port for the webhook, close
 it: `sudo ufw delete allow PORT/tcp`. It keeps the system user and the per-user
 FPM pool — other sites may still be using them.
