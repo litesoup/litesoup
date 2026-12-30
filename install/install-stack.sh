@@ -353,7 +353,7 @@ main() {
   fi
   run_or_dryrun install -m 0644 "${repo_root}/VERSION" "${litesoup_lib}/VERSION"
 
-  # Install the wp-cron runner + its dirs (used by site-create.sh's staggered
+  # Install the wp-cron runner + its log dir (used by site-create.sh's staggered
   # system cron). Lives at /opt/litesoup/wp-cron-runner.sh; the per-site cron
   # lines reference this path.
   if [ -f "${repo_root}/install/wp-cron-runner.sh" ]; then

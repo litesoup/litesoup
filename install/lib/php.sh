@@ -185,7 +185,7 @@ ensure_php_fpm() {
   if [ "${#opt_pkgs[@]}" -gt 0 ]; then ensure_pkgs_optional "${opt_pkgs[@]}"; fi
 
   # Default `php` CLI -> PHP_VERSION_DEFAULT (only set when installing it). Not
-  # while an older PHP is installed: wp-cron runs every site through `php`, and
+  # while an older PHP is installed: `wp` runs every site through `php`, and
   # sites still on that version would jump to the new one.
   if [ "${v}" = "${PHP_VERSION_DEFAULT}" ] && command -v update-alternatives >/dev/null 2>&1; then
     local old legacy_installed=()

@@ -6,6 +6,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-30
+
+### Fixed
+
+- **Scheduled tasks now run on sites with their own `--user`.** `site-create.sh`
+  turned WordPress's own cron off for these sites but added no system cron entry, so
+  scheduled posts, emails and updates did not run. The entry now goes in the crontab of the site's user.
+  **Affected sites:** WordPress sites created with `--user` other than `litesoup`.
+  Existing ones need the entry added once: see "WP-Cron" in `docs/sites.md`.
+  (`site/site-create.sh`)
+- **The wp-cron runner handles sites it used to skip or run wrongly.** It finds a
+  site under any user, runs it as that user and with the PHP version of its vhost
+  instead of the server default. A log file it cannot write, for example one made
+  by root, no longer stops the events without a message. The lock is on the site's
+  folder, so there is no lock file to lose or to belong to another user.
+  **Existing servers:** re-run the installer, or copy the file as shown in
+  `docs/sites.md`. (`install/wp-cron-runner.sh`)
+- **Creating a site no longer removes the cron entry of a site whose name starts the
+  same**, such as `shop-2` when creating `shop`. Two users' sites no longer get the
+  same minute. (`site/site-create.sh`)
+- **`site-delete.sh` removes the site's cron entry.** It stayed behind and logged an
+  error every 30 minutes.
+
 ## [0.12.0] - 2026-12-29
 
 ### Security
@@ -1601,6 +1624,7 @@ curl -H 'Host: example.test' http://127.0.0.1/wp-admin/install.php
 - **Plan I.C** — Redis + Memcached + per-site Apache FastCGI cache + Redis object cache auto-config
 - **Plan I.D** — `ufw`, `fail2ban`, `unattended-upgrades`, certbot/TLS, broader hardening, Sigstore-signed releases, distro detection beyond Ubuntu 24.04
 
+[0.12.1]: https://github.com/litesoup/litesoup/releases/tag/v0.12.1
 [0.12.0]: https://github.com/litesoup/litesoup/releases/tag/v0.12.0
 [0.10.0]: https://github.com/litesoup/litesoup/releases/tag/v0.10.0
 [0.9.2]: https://github.com/litesoup/litesoup/releases/tag/v0.9.2

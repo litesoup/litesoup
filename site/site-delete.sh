@@ -69,6 +69,22 @@ db_ident_for() {
   echo "wp_$(echo "${s}" | tr -c 'a-zA-Z0-9' '_' | cut -c1-29)"
 }
 
+# remove_wp_cron USER SITE -- take the site's line out of the user's crontab, or
+# the runner would log an error for the missing site every 30 minutes.
+remove_wp_cron() {
+  local user="$1" site="$2" current kept
+  command -v crontab >/dev/null 2>&1 || return 0
+  current="$(crontab -u "${user}" -l 2>/dev/null || true)"
+  kept="$(awk -v s="${site}" '!(/wp-cron-runner\.sh/ && $NF == s)' <<<"${current}")"
+  [ "${kept}" != "${current}" ] || return 0
+  if [ "${DRY_RUN:-0}" = "1" ]; then
+    log_info "[DRYRUN] would remove the wp-cron entry of ${site} (user ${user})"
+    return 0
+  fi
+  crontab -u "${user}" - <<<"${kept}" \
+    || log_warn "site-delete: could not remove the wp-cron entry of ${site} (user ${user})"
+}
+
 main() {
   parse_args "$@"
   require_root
@@ -94,6 +110,10 @@ main() {
 
   # First, so that no push deploys into the folder while it is being deleted.
   webhook_remove "${DOMAIN}"
+  # The user in the docroot path, also when --user was forgotten.
+  local cron_user="${SITE_USER}"
+  if [[ "${docroot}" =~ ^/home/([^/]+)/webapps/ ]]; then cron_user="${BASH_REMATCH[1]}"; fi
+  remove_wp_cron "${cron_user}" "${app_name}"
 
   if [ -L "/etc/apache2/sites-enabled/${DOMAIN}.conf" ]; then
     run_or_dryrun a2dissite "${DOMAIN}.conf"

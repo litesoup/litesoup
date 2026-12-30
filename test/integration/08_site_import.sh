@@ -23,12 +23,40 @@ wp_ "${OLD}" core install --url=http://old.test --title=moved --admin_user=admin
 systemctl is-active --quiet cron || fail "cron is not running"
 entries="$(crontab -u litesoup -l)"
 [[ "${entries}" == *"wp-cron-runner.sh import-old"* ]] || fail "no wp-cron entry for a new site"
-# /run is empty after a reboot; the events have to run all the same.
-if [ -d /run/locks ]; then mv /run/locks "${TMP}/run-locks"; fi
 wp_ "${OLD}" cron event schedule litesoup_probe now
 sudo -H -u litesoup /opt/litesoup/wp-cron-runner.sh import-old
 [ "$(wp_ "${OLD}" cron event list --hook=litesoup_probe --format=count)" = "0" ] \
   || fail "the wp-cron runner did not run a due event"
+# A log file of root must not stop the events.
+rm -f /var/log/wp-cron/import-old.log
+touch /var/log/wp-cron/import-old.log
+wp_ "${OLD}" cron event schedule litesoup_probe now
+sudo -H -u litesoup /opt/litesoup/wp-cron-runner.sh import-old
+[ "$(wp_ "${OLD}" cron event list --hook=litesoup_probe --format=count)" = "0" ] \
+  || fail "no event ran with a log file of root"
+
+# --- a site with its own user --------------------------------------------------
+bash site/site-create.sh --name=cron-own --domain=cron-own.test --user=cronuser
+OWN=/home/cronuser/webapps/cron-own
+own_wp() { sudo -H -u cronuser wp --path="${OWN}" "$@"; }
+own_wp core install --url=http://cron-own.test --title=own --admin_user=admin \
+  --admin_password="$(openssl rand -hex 12)" --admin_email=admin@example.com --skip-email
+entries="$(crontab -u cronuser -l)"
+[[ "${entries}" == *"wp-cron-runner.sh cron-own"* ]] || fail "no wp-cron entry for a site with its own user"
+# From its own crontab, and from the one of root.
+for as in cronuser root; do
+  own_wp cron event schedule litesoup_probe now
+  sudo -H -u "${as}" /opt/litesoup/wp-cron-runner.sh cron-own
+  [ "$(own_wp cron event list --hook=litesoup_probe --format=count)" = "0" ] \
+    || fail "the runner started by ${as} did not run a due event"
+done
+log="$(cat /home/cronuser/logs/wp-cron/cron-own.log)"
+[[ "${log}" == *"(php8.4, user cronuser)"* ]] || fail "wrong PHP version or user: ${log}"
+[ -z "$(find "${OWN}" ! -user cronuser -print -quit)" ] || fail "files of another user in the site"
+bash site/site-delete.sh --name=cron-own --user=cronuser --purge-db
+entries="$(crontab -u cronuser -l 2>/dev/null || true)"
+[[ "${entries}" != *cron-own* ]] || fail "site-delete left the wp-cron entry"
+
 modules="$(php8.4 -m)"
 [[ "${modules}" == *memcached* ]] || fail "PHP has no memcached extension"
 
